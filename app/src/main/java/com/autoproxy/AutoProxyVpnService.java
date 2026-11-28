@@ -42,7 +42,6 @@ public class AutoProxyVpnService extends VpnService {
             "https://connectivitycheck.gstatic.com/generate_204";
     private static final String CHANNEL_ID = "proxy_vpn";
     private static final int NOTIF_ID = 1;
-    private static final int RACE_THREADS = 64;
 
     private volatile boolean cancelled;
     private Thread workerThread;
@@ -98,8 +97,8 @@ public class AutoProxyVpnService extends VpnService {
 
         updateNotification("Tes paralel " + proxies.size() + " proxy...");
 
-        int poolSize = Math.min(RACE_THREADS, proxies.size());
-        ExecutorService executor = Executors.newFixedThreadPool(poolSize);
+        // Tanpa limit thread: setiap proxy langsung dijalankan paralel bersamaan
+        ExecutorService executor = Executors.newCachedThreadPool();
         raceExecutor = executor;
 
         AtomicBoolean winnerFound = new AtomicBoolean(false);
@@ -110,25 +109,31 @@ public class AutoProxyVpnService extends VpnService {
         for (final String[] entry : proxies) {
             if (cancelled || winnerFound.get()) break;
 
-            executor.execute(() -> {
-                try {
-                    if (cancelled || winnerFound.get()) return;
+            try {
+                executor.execute(() -> {
+                    try {
+                        if (cancelled || winnerFound.get()) return;
 
-                    String host = entry[0];
-                    int port = Integer.parseInt(entry[1]);
+                        String host = entry[0];
+                        int port = Integer.parseInt(entry[1]);
 
-                    if (testHttpsProxy(host, port)) {
-                        if (!cancelled && winnerFound.compareAndSet(false, true)) {
-                            winner.set(entry);
+                        if (testHttpsProxy(host, port)) {
+                            if (!cancelled && winnerFound.compareAndSet(false, true)) {
+                                winner.set(entry);
+                                doneLatch.countDown();
+                            }
+                        }
+                    } finally {
+                        if (remaining.decrementAndGet() == 0) {
                             doneLatch.countDown();
                         }
                     }
-                } finally {
-                    if (remaining.decrementAndGet() == 0) {
-                        doneLatch.countDown();
-                    }
+                });
+            } catch (Throwable ignored) {
+                if (remaining.decrementAndGet() == 0) {
+                    doneLatch.countDown();
                 }
-            });
+            }
         }
 
         try {
