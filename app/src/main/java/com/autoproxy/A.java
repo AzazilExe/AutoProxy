@@ -18,20 +18,15 @@ public class A extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-
         FrameLayout r = new FrameLayout(this);
         sw = new Switch(this);
         sw.setScaleX(2f);
         sw.setScaleY(2f);
-        sw.setLayoutParams(new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER));
+        sw.setLayoutParams(new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         sw.setOnCheckedChangeListener((v, c) -> {
             if (u) return;
-            if (c) req(); else stopSvc();
+            if (c) req(); else startService(new Intent(this, V.class).setAction(V.X));
         });
-
         r.addView(sw);
         setContentView(r);
         sync();
@@ -68,23 +63,15 @@ public class A extends Activity {
     private void req() {
         Intent p = VpnService.prepare(this);
         if (p != null) startActivityForResult(p, 1);
-        else startSvc();
+        else startForegroundService(new Intent(this, V.class).setAction(V.S));
     }
 
     @Override
     protected void onActivityResult(int rc, int res, Intent d) {
         if (rc == 1) {
-            if (res == RESULT_OK) startSvc();
+            if (res == RESULT_OK) startForegroundService(new Intent(this, V.class).setAction(V.S));
             else sync();
         }
-    }
-
-    private void startSvc() {
-        startForegroundService(new Intent(this, V.class).setAction(V.S));
-    }
-
-    private void stopSvc() {
-        startService(new Intent(this, V.class).setAction(V.X));
     }
 
     private void sync() {

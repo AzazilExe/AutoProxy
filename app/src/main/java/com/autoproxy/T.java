@@ -14,6 +14,7 @@ public class T extends TileService {
         sync();
     }
 
+    @SuppressWarnings("deprecation")
     @Override
     public void onClick() {
         if (!V.on) {
@@ -21,7 +22,7 @@ public class T extends TileService {
                 Intent a = new Intent(this, A.class)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         .putExtra(A.E, true);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                if (Build.VERSION.SDK_INT >= 34) {
                     startActivityAndCollapse(PendingIntent.getActivity(
                             this, 1, a, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
                 } else {
