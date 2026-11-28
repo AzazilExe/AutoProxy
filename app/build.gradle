@@ -10,8 +10,8 @@ android {
         applicationId "com.autoproxy"
         minSdk 26
         targetSdk 35
-        versionCode 13
-        versionName "2.2"
+        versionCode 14
+        versionName "3.0"
     }
 
     buildTypes {
@@ -20,9 +20,6 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig signingConfigs.debug
-        }
-        debug {
-            minifyEnabled false
         }
     }
 
@@ -36,8 +33,4 @@ android {
             excludes += ['META-INF/**', 'kotlin/**', 'DebugProbesKt.bin']
         }
     }
-}
-
-dependencies {
-    // Zero dependencies to keep APK size as small as possible (~25 KB)
 }

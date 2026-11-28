@@ -1,128 +1,99 @@
 package com.autoproxy;
 
 import android.app.Activity;
-import android.content.BroadcastReceiver;
-import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.VpnService;
-import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
-import android.widget.FrameLayout;
-import android.widget.Switch;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
 
 public class MainActivity extends Activity {
-
-    public static final String EXTRA_AUTO_START = "auto_start";
-    private static final int REQ_VPN = 100;
-
-    private Switch toggleSwitch;
-    private boolean updatingUi;
-
-    private final BroadcastReceiver stateReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            syncUi();
-        }
-    };
+    static final String EXTRA_AUTO = "a";
+    private Button btn;
+    private GradientDrawable bg;
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        float d = getResources().getDisplayMetrics().density;
+        int pad = (int) (16 * d);
 
-        FrameLayout root = new FrameLayout(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setWeightSum(4f);
+        root.setPadding(pad, 0, pad, 0);
 
-        toggleSwitch = new Switch(this);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER);
-        toggleSwitch.setLayoutParams(lp);
-        toggleSwitch.setOnCheckedChangeListener((btn, isChecked) -> {
-            if (updatingUi) return;
-            if (isChecked) {
-                requestStartVpn();
-            } else {
-                stopVpn();
-            }
+        bg = new GradientDrawable();
+        bg.setCornerRadius(28 * d);
+
+        btn = new Button(this);
+        btn.setAllCaps(false);
+        btn.setGravity(Gravity.CENTER);
+        btn.setTextColor(Color.WHITE);
+        btn.setTypeface(Typeface.DEFAULT_BOLD);
+        btn.setTextSize(36f);
+        btn.setBackground(bg);
+        btn.setOnClickListener(v -> {
+            if (ProxyVpn.state == 0) startReq();
+            else ProxyVpn.cmd(this, false);
         });
 
-        root.addView(toggleSwitch);
+        root.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1f));
+        root.addView(btn, new LinearLayout.LayoutParams(-1, 0, 2f));
+        root.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
 
-        syncUi();
-        handleAutoStart(getIntent());
+        sync();
+        checkAuto(getIntent());
     }
 
     @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
-        handleAutoStart(intent);
-    }
-
-    private void handleAutoStart(Intent intent) {
-        if (intent != null && intent.getBooleanExtra(EXTRA_AUTO_START, false)) {
-            intent.removeExtra(EXTRA_AUTO_START);
-            requestStartVpn();
-        }
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        checkAuto(i);
     }
 
     @Override
     protected void onStart() {
         super.onStart();
-        IntentFilter filter = new IntentFilter(ProxyState.ACTION_STATE_CHANGED);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(stateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
-        } else {
-            registerReceiver(stateReceiver, filter);
-        }
-        syncUi();
+        ProxyVpn.onChange = () -> runOnUiThread(this::sync);
+        sync();
     }
 
     @Override
     protected void onStop() {
+        ProxyVpn.onChange = null;
         super.onStop();
-        unregisterReceiver(stateReceiver);
     }
 
-    private void requestStartVpn() {
-        Intent prep = VpnService.prepare(this);
-        if (prep != null) {
-            startActivityForResult(prep, REQ_VPN);
-        } else {
-            startVpnService();
+    private void checkAuto(Intent i) {
+        if (i != null && i.getBooleanExtra(EXTRA_AUTO, false)) {
+            i.removeExtra(EXTRA_AUTO);
+            startReq();
         }
+    }
+
+    private void startReq() {
+        Intent p = VpnService.prepare(this);
+        if (p != null) startActivityForResult(p, 1);
+        else ProxyVpn.cmd(this, true);
     }
 
     @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_VPN) {
-            if (resultCode == RESULT_OK) {
-                startVpnService();
-            } else {
-                syncUi();
-            }
-        }
+    protected void onActivityResult(int req, int res, Intent d) {
+        if (req == 1 && res == RESULT_OK) ProxyVpn.cmd(this, true);
+        else sync();
     }
 
-    private void startVpnService() {
-        Intent i = new Intent(this, AutoProxyVpnService.class);
-        i.setAction(AutoProxyVpnService.ACTION_START);
-        startForegroundService(i);
-    }
-
-    private void stopVpn() {
-        Intent i = new Intent(this, AutoProxyVpnService.class);
-        i.setAction(AutoProxyVpnService.ACTION_STOP);
-        startService(i);
-    }
-
-    private void syncUi() {
-        updatingUi = true;
-        toggleSwitch.setChecked(ProxyState.state != ProxyState.STATE_OFF);
-        updatingUi = false;
+    private void sync() {
+        int s = ProxyVpn.state;
+        bg.setColor(s == 2 ? 0xFF16A34A : s == 1 ? 0xFFD97706 : 0xFF27272A);
+        btn.setText(s == 2 ? "ON\n" + ProxyVpn.active : s == 1 ? "..." : "OFF");
     }
 }
