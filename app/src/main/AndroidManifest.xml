@@ -7,14 +7,13 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@drawable/ic_autoproxy"
-        android:label="@string/app_name"
-        android:supportsRtl="true"
-        android:theme="@style/AppTheme"
+        android:icon="@drawable/i"
+        android:label="AutoProxy"
+        android:theme="@style/T"
         android:usesCleartextTraffic="true">
 
         <activity
-            android:name=".MainActivity"
+            android:name=".A"
             android:exported="true"
             android:launchMode="singleTop">
             <intent-filter>
@@ -24,7 +23,7 @@
         </activity>
 
         <service
-            android:name=".AutoProxyVpnService"
+            android:name=".V"
             android:exported="false"
             android:foregroundServiceType="specialUse"
             android:permission="android.permission.BIND_VPN_SERVICE">
@@ -37,10 +36,10 @@
         </service>
 
         <service
-            android:name=".ProxyTileService"
+            android:name=".T"
             android:exported="true"
-            android:icon="@drawable/ic_autoproxy"
-            android:label="@string/app_name"
+            android:icon="@drawable/i"
+            android:label="AutoProxy"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
