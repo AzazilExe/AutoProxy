@@ -16,10 +16,12 @@ import android.service.quicksettings.TileService;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -38,6 +40,12 @@ public class AutoProxyVpnService extends VpnService {
 
     private static final String API_URL =
             "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies";
+    private static final byte[] CONNECT_REQ =
+            "CONNECT google.com:443 HTTP/1.1
+Host: google.com:443
+
+"
+                    .getBytes(StandardCharsets.US_ASCII);
     private static final String CHANNEL_ID = "proxy_vpn";
     private static final int NOTIF_ID = 1;
 
@@ -93,9 +101,9 @@ public class AutoProxyVpnService extends VpnService {
             return;
         }
 
-        updateNotification("Ping paralel " + proxies.size() + " proxy...");
+        updateNotification("Ping google.com via " + proxies.size() + " proxy...");
 
-        // Tanpa limit thread: semua proxy langsung dites TCP ping bersamaan
+        // Tanpa limit thread: semua proxy langsung lomba 1x CONNECT google.com:443 bersamaan
         ExecutorService executor = Executors.newCachedThreadPool();
         raceExecutor = executor;
 
@@ -116,7 +124,7 @@ public class AutoProxyVpnService extends VpnService {
                         String host = entry[0];
                         int port = Integer.parseInt(entry[1]);
 
-                        int pingMs = pingProxy(host, port);
+                        int pingMs = pingGoogleViaProxy(host, port);
                         if (pingMs >= 0) {
                             if (!cancelled && winnerFound.compareAndSet(false, true)) {
                                 winner.set(entry);
@@ -234,15 +242,28 @@ public class AutoProxyVpnService extends VpnService {
         }
     }
 
-    // TCP ping langsung ke host:port proxy, mengembalikan latency (ms) atau -1 jika gagal
-    private int pingProxy(String host, int port) {
+    // 1x CONNECT google.com:443 lewat socket mentah (tanpa root), mengembalikan RTT (ms) atau -1 jika gagal
+    private int pingGoogleViaProxy(String host, int port) {
         Socket socket = null;
         try {
             long start = System.nanoTime();
             socket = new Socket();
+            socket.setTcpNoDelay(true);
             socket.connect(new InetSocketAddress(host, port), 2500);
-            long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
-            return (int) Math.max(1L, elapsedMs);
+            socket.setSoTimeout(2500);
+
+            OutputStream out = socket.getOutputStream();
+            out.write(CONNECT_REQ);
+            out.flush();
+
+            BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+            String statusLine = reader.readLine();
+            if (statusLine != null && statusLine.startsWith("HTTP/") && statusLine.contains(" 200")) {
+                long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+                return (int) Math.max(1L, elapsedMs);
+            }
+            return -1;
         } catch (Exception ignored) {
             return -1;
         } finally {
