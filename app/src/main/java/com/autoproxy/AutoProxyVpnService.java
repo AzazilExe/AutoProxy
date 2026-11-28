@@ -41,10 +41,7 @@ public class AutoProxyVpnService extends VpnService {
     private static final String API_URL =
             "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies";
     private static final byte[] CONNECT_REQ =
-            "CONNECT google.com:443 HTTP/1.1
-Host: google.com:443
-
-"
+            "CONNECT google.com:443 HTTP/1.1\r\nHost: google.com:443\r\n\r\n"
                     .getBytes(StandardCharsets.US_ASCII);
     private static final String CHANNEL_ID = "proxy_vpn";
     private static final int NOTIF_ID = 1;
