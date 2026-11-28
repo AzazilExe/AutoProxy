@@ -18,7 +18,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
-import java.net.Proxy;
+import java.net.Socket;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -38,8 +38,6 @@ public class AutoProxyVpnService extends VpnService {
 
     private static final String API_URL =
             "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies";
-    private static final String TEST_URL =
-            "https://connectivitycheck.gstatic.com/generate_204";
     private static final String CHANNEL_ID = "proxy_vpn";
     private static final int NOTIF_ID = 1;
 
@@ -95,14 +93,15 @@ public class AutoProxyVpnService extends VpnService {
             return;
         }
 
-        updateNotification("Tes paralel " + proxies.size() + " proxy...");
+        updateNotification("Ping paralel " + proxies.size() + " proxy...");
 
-        // Tanpa limit thread: setiap proxy langsung dijalankan paralel bersamaan
+        // Tanpa limit thread: semua proxy langsung dites TCP ping bersamaan
         ExecutorService executor = Executors.newCachedThreadPool();
         raceExecutor = executor;
 
         AtomicBoolean winnerFound = new AtomicBoolean(false);
         AtomicReference<String[]> winner = new AtomicReference<>(null);
+        AtomicInteger winnerPingMs = new AtomicInteger(-1);
         AtomicInteger remaining = new AtomicInteger(proxies.size());
         CountDownLatch doneLatch = new CountDownLatch(1);
 
@@ -117,9 +116,11 @@ public class AutoProxyVpnService extends VpnService {
                         String host = entry[0];
                         int port = Integer.parseInt(entry[1]);
 
-                        if (testHttpsProxy(host, port)) {
+                        int pingMs = pingProxy(host, port);
+                        if (pingMs >= 0) {
                             if (!cancelled && winnerFound.compareAndSet(false, true)) {
                                 winner.set(entry);
+                                winnerPingMs.set(pingMs);
                                 doneLatch.countDown();
                             }
                         }
@@ -152,9 +153,10 @@ public class AutoProxyVpnService extends VpnService {
             String host = fastest[0];
             int port = Integer.parseInt(fastest[1]);
             String key = host + ":" + port;
+            int ms = winnerPingMs.get();
             if (activateProxy(host, port)) {
                 updateState(ProxyState.STATE_CONNECTED, key);
-                updateNotification("Aktif: " + key);
+                updateNotification("Aktif: " + key + " (" + ms + "ms)");
                 return;
             }
         }
@@ -232,20 +234,21 @@ public class AutoProxyVpnService extends VpnService {
         }
     }
 
-    private boolean testHttpsProxy(String host, int port) {
-        HttpURLConnection conn = null;
+    // TCP ping langsung ke host:port proxy, mengembalikan latency (ms) atau -1 jika gagal
+    private int pingProxy(String host, int port) {
+        Socket socket = null;
         try {
-            Proxy proxy = new Proxy(Proxy.Type.HTTP, new InetSocketAddress(host, port));
-            conn = (HttpURLConnection) new URL(TEST_URL).openConnection(proxy);
-            conn.setConnectTimeout(3000);
-            conn.setReadTimeout(3000);
-            conn.setInstanceFollowRedirects(false);
-            conn.setRequestMethod("GET");
-            return conn.getResponseCode() == 204;
+            long start = System.nanoTime();
+            socket = new Socket();
+            socket.connect(new InetSocketAddress(host, port), 2500);
+            long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+            return (int) Math.max(1L, elapsedMs);
         } catch (Exception ignored) {
-            return false;
+            return -1;
         } finally {
-            if (conn != null) conn.disconnect();
+            if (socket != null) {
+                try { socket.close(); } catch (IOException ignored) {}
+            }
         }
     }
 
