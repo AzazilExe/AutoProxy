@@ -21,24 +21,32 @@ import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.URL;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class AutoProxyVpnService extends VpnService {
 
     public static final String ACTION_START = "com.autoproxy.START";
     public static final String ACTION_STOP = "com.autoproxy.STOP";
 
-    private static final String API_BASE =
-            "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&timeout=";
+    private static final String API_URL =
+            "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies";
     private static final String TEST_URL =
             "https://connectivitycheck.gstatic.com/generate_204";
     private static final String CHANNEL_ID = "proxy_vpn";
     private static final int NOTIF_ID = 1;
+    private static final int RACE_THREADS = 64;
 
     private volatile boolean cancelled;
     private Thread workerThread;
+    private volatile ExecutorService raceExecutor;
     private ParcelFileDescriptor vpnInterface;
     private LocalProxyRelay localRelay;
 
@@ -73,42 +81,83 @@ public class AutoProxyVpnService extends VpnService {
         cancelled = false;
         createNotificationChannel();
         updateState(ProxyState.STATE_SEARCHING, "");
-        startAsForeground("Mencari proxy...");
+        startAsForeground("Mengambil daftar proxy...");
 
-        workerThread = new Thread(this::findAndConnectLoop, "AutoProxyFinder");
+        workerThread = new Thread(this::raceProxiesAndConnect, "ProxyRace");
         workerThread.start();
     }
 
-    private void findAndConnectLoop() {
-        Set<String> tested = new HashSet<>();
+    private void raceProxiesAndConnect() {
+        List<String[]> proxies = fetchAllProxies();
+        if (cancelled) return;
 
-        // Timeout 10 sampai 1000 jarak per 10: 10, 20, 30, ..., 1000
-        for (int timeout = 10; timeout <= 1000 && !cancelled; timeout += 10) {
-            updateNotification("Cek proxy (timeout " + timeout + "ms)...");
+        if (proxies.isEmpty()) {
+            stopOnFailure();
+            return;
+        }
 
-            List<String[]> proxies = fetchProxies(timeout);
-            for (String[] entry : proxies) {
-                if (cancelled) return;
+        updateNotification("Tes paralel " + proxies.size() + " proxy...");
 
-                String host = entry[0];
-                int port = Integer.parseInt(entry[1]);
-                String key = host + ":" + port;
+        int poolSize = Math.min(RACE_THREADS, proxies.size());
+        ExecutorService executor = Executors.newFixedThreadPool(poolSize);
+        raceExecutor = executor;
 
-                if (!tested.add(key)) {
-                    continue;
-                }
+        AtomicBoolean winnerFound = new AtomicBoolean(false);
+        AtomicReference<String[]> winner = new AtomicReference<>(null);
+        AtomicInteger remaining = new AtomicInteger(proxies.size());
+        CountDownLatch doneLatch = new CountDownLatch(1);
 
-                if (testHttpsProxy(host, port)) {
-                    if (cancelled) return;
-                    if (activateProxy(host, port)) {
-                        updateState(ProxyState.STATE_CONNECTED, key);
-                        updateNotification("Aktif: " + key);
-                        return;
+        for (final String[] entry : proxies) {
+            if (cancelled || winnerFound.get()) break;
+
+            executor.execute(() -> {
+                try {
+                    if (cancelled || winnerFound.get()) return;
+
+                    String host = entry[0];
+                    int port = Integer.parseInt(entry[1]);
+
+                    if (testHttpsProxy(host, port)) {
+                        if (!cancelled && winnerFound.compareAndSet(false, true)) {
+                            winner.set(entry);
+                            doneLatch.countDown();
+                        }
+                    }
+                } finally {
+                    if (remaining.decrementAndGet() == 0) {
+                        doneLatch.countDown();
                     }
                 }
+            });
+        }
+
+        try {
+            doneLatch.await();
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        } finally {
+            executor.shutdownNow();
+            raceExecutor = null;
+        }
+
+        if (cancelled) return;
+
+        String[] fastest = winner.get();
+        if (fastest != null) {
+            String host = fastest[0];
+            int port = Integer.parseInt(fastest[1]);
+            String key = host + ":" + port;
+            if (activateProxy(host, port)) {
+                updateState(ProxyState.STATE_CONNECTED, key);
+                updateNotification("Aktif: " + key);
+                return;
             }
         }
 
+        stopOnFailure();
+    }
+
+    private void stopOnFailure() {
         if (!cancelled) {
             updateState(ProxyState.STATE_OFF, "");
             stopForegroundCompat();
@@ -116,14 +165,15 @@ public class AutoProxyVpnService extends VpnService {
         }
     }
 
-    private List<String[]> fetchProxies(int timeout) {
+    private List<String[]> fetchAllProxies() {
         List<String[]> result = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
         HttpURLConnection conn = null;
         try {
-            URL url = new URL(API_BASE + timeout);
+            URL url = new URL(API_URL);
             conn = (HttpURLConnection) url.openConnection();
-            conn.setConnectTimeout(5000);
-            conn.setReadTimeout(5000);
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(6000);
             conn.setRequestMethod("GET");
 
             if (conn.getResponseCode() == HttpURLConnection.HTTP_OK) {
@@ -132,7 +182,7 @@ public class AutoProxyVpnService extends VpnService {
                 String line;
                 while ((line = reader.readLine()) != null && !cancelled) {
                     String[] parsed = parseProxyLine(line);
-                    if (parsed != null) {
+                    if (parsed != null && seen.add(parsed[0] + ":" + parsed[1])) {
                         result.add(parsed);
                     }
                 }
@@ -231,6 +281,11 @@ public class AutoProxyVpnService extends VpnService {
 
     private void stopProxy() {
         cancelled = true;
+        ExecutorService exec = raceExecutor;
+        if (exec != null) {
+            exec.shutdownNow();
+            raceExecutor = null;
+        }
         if (workerThread != null) {
             workerThread.interrupt();
             workerThread = null;
