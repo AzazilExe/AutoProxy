@@ -22,7 +22,6 @@ import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.URL;
 import java.nio.ByteBuffer;
-import java.nio.channels.CancelledKeyException;
 import java.nio.channels.SelectionKey;
 import java.nio.channels.Selector;
 import java.nio.channels.ServerSocketChannel;
@@ -190,7 +189,6 @@ public class V extends VpnService {
                     Proxy.Type.HTTP,
                     new InetSocketAddress(entry.substring(0, col), Integer.parseInt(entry.substring(col + 1)))));
             probes.add(c);
-            c.setRequestMethod("HEAD");
             c.setConnectTimeout(5000);
             c.setReadTimeout(5000);
             c.setInstanceFollowRedirects(false);
@@ -198,7 +196,7 @@ public class V extends VpnService {
             c.setRequestProperty("User-Agent", UA);
             c.setRequestProperty("Connection", "close");
             int code = c.getResponseCode();
-            return (code >= 200 && code < 400) || code == 405;
+            return code >= 200 && code < 400;
         } catch (Exception ignored) {
             return false;
         } finally {
@@ -231,7 +229,7 @@ public class V extends VpnService {
             srv = ServerSocketChannel.open();
             srv.configureBlocking(false);
             srv.socket().setReuseAddress(true);
-            srv.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 128);
+            srv.bind(new InetSocketAddress(InetAddress.getByAddress(new byte[]{127, 0, 0, 1}), 0), 128);
             srv.register(sel, SelectionKey.OP_ACCEPT);
 
             Builder b = new Builder()
@@ -297,8 +295,7 @@ public class V extends VpnService {
                             C s = (C) k.attachment();
                             if (s != null) step(s, k, sessions);
                         }
-                    } catch (CancelledKeyException ignored) {
-                    } catch (IOException e) {
+                    } catch (Exception e) {
                         Object a = k.attachment();
                         if (a instanceof C s && sessions.remove(s)) s.close();
                     }
@@ -327,7 +324,7 @@ public class V extends VpnService {
 
     private static void step(C s, SelectionKey k, Set<C> all) throws IOException {
         if (k.isConnectable()) {
-            if (!s.u.finishConnect()) { if (all.remove(s)) s.close(); return; }
+            if (!s.u.finishConnect()) return;
             s.ok = true;
             s.ts = System.nanoTime();
         }
