@@ -25,19 +25,17 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URL;
-import java.util.AbstractMap;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 public class ProxyVpn extends VpnService {
-    private static final String API = "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http";
+    private static final String API = "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&ssl=yes&timeout=";
     private static final byte[] REQ = "CONNECT pornhub.com:443 HTTP/1.1\r\nHost: pornhub.com:443\r\n\r\n".getBytes();
     private static final String CH = "p";
     private static final String ACT_STOP = "0";
@@ -82,40 +80,33 @@ public class ProxyVpn extends VpnService {
     @Override public void onDestroy() { halt(); super.onDestroy(); }
 
     private void scan() {
-        List<String> list = fetch();
-        if (dead || list.isEmpty()) { fail(); return; }
-
-        List<Map.Entry<String, Long>> res = new ArrayList<>();
-        for (String hp : list) {
-            if (dead) return;
-            long dt = probe(hp);
-            if (dt >= 0) res.add(new AbstractMap.SimpleEntry<>(hp, dt));
+        Set<String> seen = new HashSet<>();
+        for (int t = 10; t <= 1000 && !dead; t += 10) {
+            for (String hp : fetch(API + t)) {
+                if (dead) return;
+                if (!seen.add(hp)) continue;
+                if (probe(hp) && !dead && up(hp)) {
+                    emit(2, hp);
+                    updNotif(hp);
+                    return;
+                }
+            }
         }
-
-        if (dead || res.isEmpty()) { fail(); return; }
-        res.sort(Map.Entry.comparingByValue());
-
-        String win = res.get(0).getKey();
-        if (!dead && up(win)) {
-            emit(2, win);
-            updNotif(win);
-        } else {
-            fail();
-        }
+        fail();
     }
 
-    private List<String> fetch() {
-        Set<String> set = new LinkedHashSet<>();
+    private List<String> fetch(String url) {
+        List<String> out = new ArrayList<>();
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(API).openConnection();
-            c.setConnectTimeout(6000);
-            c.setReadTimeout(6000);
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(5000);
             if (c.getResponseCode() == 200) {
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()))) {
                     for (String s; (s = r.readLine()) != null && !dead; ) {
                         String p = parse(s);
-                        if (p != null) set.add(p);
+                        if (p != null) out.add(p);
                     }
                 }
             }
@@ -123,7 +114,7 @@ public class ProxyVpn extends VpnService {
         } finally {
             if (c != null) c.disconnect();
         }
-        return new ArrayList<>(set);
+        return out;
     }
 
     private static String parse(String s) {
@@ -147,17 +138,17 @@ public class ProxyVpn extends VpnService {
         }
     }
 
-    private static long probe(String hp) {
+    private static boolean probe(String hp) {
         int col = hp.lastIndexOf(':');
         try (Socket s = new Socket()) {
-            long t0 = System.nanoTime();
-            s.connect(new InetSocketAddress(hp.substring(0, col), Integer.parseInt(hp.substring(col + 1))), 100);
-            s.setSoTimeout(100);
+            s.connect(new InetSocketAddress(hp.substring(0, col), Integer.parseInt(hp.substring(col + 1))), 1500);
+            s.setSoTimeout(1500);
             s.getOutputStream().write(REQ);
             String line = new BufferedReader(new InputStreamReader(s.getInputStream())).readLine();
-            if (line != null && line.contains(" 200")) return System.nanoTime() - t0;
-        } catch (Exception ignored) {}
-        return -1L;
+            return line != null && line.contains(" 200");
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private boolean up(String hp) {
