@@ -22,23 +22,23 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.Proxy;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URL;
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 public class ProxyVpn extends VpnService {
     private static final String API = "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http";
-    private static final String TARGET = "https://www.pornhub.com/";
+    private static final byte[] REQ = "CONNECT pornhub.com:443 HTTP/1.1\r\nHost: pornhub.com:443\r\n\r\n".getBytes();
     private static final String CH = "p";
     private static final String ACT_STOP = "0";
 
@@ -48,7 +48,7 @@ public class ProxyVpn extends VpnService {
 
     private volatile boolean dead;
     private Thread worker;
-    private volatile ExecutorService racePool, relayPool;
+    private volatile ExecutorService relayPool;
     private volatile ServerSocket relaySock;
     private ParcelFileDescriptor vpn;
 
@@ -70,7 +70,7 @@ public class ProxyVpn extends VpnService {
             dead = false;
             emit(1, "");
             fg("...");
-            worker = new Thread(this::race);
+            worker = new Thread(this::scan);
             worker.start();
         } else {
             fg(state == 2 ? active : "...");
@@ -81,40 +81,22 @@ public class ProxyVpn extends VpnService {
     @Override public void onRevoke() { halt(); stopSelf(); }
     @Override public void onDestroy() { halt(); super.onDestroy(); }
 
-    private void race() {
+    private void scan() {
         List<String> list = fetch();
         if (dead || list.isEmpty()) { fail(); return; }
 
-        long[] bestNs = {Long.MAX_VALUE};
-        String[] bestHp = {null};
-        CountDownLatch done = new CountDownLatch(list.size());
-        ExecutorService pool = Executors.newFixedThreadPool(Math.min(list.size(), 96));
-        racePool = pool;
-
+        List<Map.Entry<String, Long>> res = new ArrayList<>();
         for (String hp : list) {
-            pool.execute(() -> {
-                try {
-                    if (dead) return;
-                    long dt = dl1k(hp);
-                    if (dt >= 0 && !dead) {
-                        synchronized (bestNs) {
-                            if (dt < bestNs[0]) {
-                                bestNs[0] = dt;
-                                bestHp[0] = hp;
-                            }
-                        }
-                    }
-                } finally {
-                    done.countDown();
-                }
-            });
+            if (dead) return;
+            long dt = probe(hp);
+            if (dt >= 0) res.add(new AbstractMap.SimpleEntry<>(hp, dt));
         }
 
-        try { done.await(); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
-        finally { pool.shutdownNow(); racePool = null; }
+        if (dead || res.isEmpty()) { fail(); return; }
+        res.sort(Map.Entry.comparingByValue());
 
-        String win = bestHp[0];
-        if (!dead && win != null && up(win)) {
+        String win = res.get(0).getKey();
+        if (!dead && up(win)) {
             emit(2, win);
             updNotif(win);
         } else {
@@ -165,30 +147,17 @@ public class ProxyVpn extends VpnService {
         }
     }
 
-    private static long dl1k(String hp) {
-        HttpURLConnection c = null;
-        try {
-            int col = hp.lastIndexOf(':');
-            Proxy px = new Proxy(Proxy.Type.HTTP, new InetSocketAddress(hp.substring(0, col), Integer.parseInt(hp.substring(col + 1))));
-            c = (HttpURLConnection) new URL(TARGET).openConnection(px);
-            c.setConnectTimeout(3000);
-            c.setReadTimeout(3000);
-            c.setInstanceFollowRedirects(true);
-            c.setRequestProperty("User-Agent", "Mozilla/5.0");
-            int code = c.getResponseCode();
-            if (code < 200 || code >= 400) return -1L;
-            InputStream in = c.getInputStream();
-            byte[] b = new byte[1024];
-            int got = 0;
+    private static long probe(String hp) {
+        int col = hp.lastIndexOf(':');
+        try (Socket s = new Socket()) {
             long t0 = System.nanoTime();
-            for (int n; got < 1024 && (n = in.read(b, 0, 1024 - got)) != -1; ) got += n;
-            long dt = System.nanoTime() - t0;
-            return got >= 1024 ? dt : -1L;
-        } catch (Exception ignored) {
-            return -1L;
-        } finally {
-            if (c != null) c.disconnect();
-        }
+            s.connect(new InetSocketAddress(hp.substring(0, col), Integer.parseInt(hp.substring(col + 1))), 100);
+            s.setSoTimeout(100);
+            s.getOutputStream().write(REQ);
+            String line = new BufferedReader(new InputStreamReader(s.getInputStream())).readLine();
+            if (line != null && line.contains(" 200")) return System.nanoTime() - t0;
+        } catch (Exception ignored) {}
+        return -1L;
     }
 
     private boolean up(String hp) {
@@ -276,8 +245,6 @@ public class ProxyVpn extends VpnService {
 
     private void halt() {
         dead = true;
-        ExecutorService p = racePool;
-        if (p != null) { p.shutdownNow(); racePool = null; }
         if (worker != null) { worker.interrupt(); worker = null; }
         stopRelay();
         close(vpn);
