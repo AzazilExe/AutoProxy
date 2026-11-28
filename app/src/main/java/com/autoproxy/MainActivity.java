@@ -1,84 +1,128 @@
 package com.autoproxy;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.net.VpnService;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.widget.FrameLayout;
 import android.widget.Switch;
 
 public class MainActivity extends Activity {
-    static final String EXTRA_AUTO = "a";
-    private Switch sw;
-    private boolean lock;
+
+    public static final String EXTRA_AUTO_START = "auto_start";
+    private static final int REQ_VPN = 100;
+
+    private Switch toggleSwitch;
+    private boolean updatingUi;
+
+    private final BroadcastReceiver stateReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            syncUi();
+        }
+    };
 
     @Override
-    protected void onCreate(Bundle b) {
-        super.onCreate(b);
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
         FrameLayout root = new FrameLayout(this);
-        sw = new Switch(this);
-        sw.setOnCheckedChangeListener((v, on) -> {
-            if (lock) return;
-            if (on) startReq();
-            else ProxyVpn.cmd(this, false);
-        });
-        root.addView(sw, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        root.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
-            int w = sw.getWidth(), h = sw.getHeight();
-            if (w > 0 && h > 0) {
-                float s = Math.min((r - l) * 0.5f / w, (bt - t) * 0.5f / h);
-                sw.setScaleX(s);
-                sw.setScaleY(s);
+
+        toggleSwitch = new Switch(this);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER);
+        toggleSwitch.setLayoutParams(lp);
+        toggleSwitch.setOnCheckedChangeListener((btn, isChecked) -> {
+            if (updatingUi) return;
+            if (isChecked) {
+                requestStartVpn();
+            } else {
+                stopVpn();
             }
         });
+
+        root.addView(toggleSwitch);
         setContentView(root);
-        sync();
-        checkAuto(getIntent());
+
+        syncUi();
+        handleAutoStart(getIntent());
     }
 
     @Override
-    protected void onNewIntent(Intent i) {
-        super.onNewIntent(i);
-        setIntent(i);
-        checkAuto(i);
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleAutoStart(intent);
+    }
+
+    private void handleAutoStart(Intent intent) {
+        if (intent != null && intent.getBooleanExtra(EXTRA_AUTO_START, false)) {
+            intent.removeExtra(EXTRA_AUTO_START);
+            requestStartVpn();
+        }
     }
 
     @Override
     protected void onStart() {
         super.onStart();
-        ProxyVpn.onChange = () -> runOnUiThread(this::sync);
-        sync();
+        IntentFilter filter = new IntentFilter(ProxyState.ACTION_STATE_CHANGED);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(stateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(stateReceiver, filter);
+        }
+        syncUi();
     }
 
     @Override
     protected void onStop() {
-        ProxyVpn.onChange = null;
         super.onStop();
+        unregisterReceiver(stateReceiver);
     }
 
-    private void checkAuto(Intent i) {
-        if (i != null && i.getBooleanExtra(EXTRA_AUTO, false)) {
-            i.removeExtra(EXTRA_AUTO);
-            startReq();
+    private void requestStartVpn() {
+        Intent prep = VpnService.prepare(this);
+        if (prep != null) {
+            startActivityForResult(prep, REQ_VPN);
+        } else {
+            startVpnService();
         }
     }
 
-    private void startReq() {
-        Intent p = VpnService.prepare(this);
-        if (p != null) startActivityForResult(p, 1);
-        else ProxyVpn.cmd(this, true);
-    }
-
     @Override
-    protected void onActivityResult(int req, int res, Intent d) {
-        if (req == 1 && res == RESULT_OK) ProxyVpn.cmd(this, true);
-        else sync();
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_VPN) {
+            if (resultCode == RESULT_OK) {
+                startVpnService();
+            } else {
+                syncUi();
+            }
+        }
     }
 
-    private void sync() {
-        lock = true;
-        sw.setChecked(ProxyVpn.state != 0);
-        lock = false;
+    private void startVpnService() {
+        Intent i = new Intent(this, AutoProxyVpnService.class);
+        i.setAction(AutoProxyVpnService.ACTION_START);
+        startForegroundService(i);
+    }
+
+    private void stopVpn() {
+        Intent i = new Intent(this, AutoProxyVpnService.class);
+        i.setAction(AutoProxyVpnService.ACTION_STOP);
+        startService(i);
+    }
+
+    private void syncUi() {
+        updatingUi = true;
+        toggleSwitch.setChecked(ProxyState.state != ProxyState.STATE_OFF);
+        updatingUi = false;
     }
 }
