@@ -25,18 +25,12 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URL;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 public class ProxyVpn extends VpnService {
-    private static final String API = "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&ssl=yes&timeout=";
-    private static final byte[] REQ = "CONNECT pornhub.com:443 HTTP/1.1\r\nHost: pornhub.com:443\r\n\r\n".getBytes();
+    private static final String API = "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&timeout=";
     private static final String CH = "p";
     private static final String ACT_STOP = "0";
 
@@ -80,23 +74,18 @@ public class ProxyVpn extends VpnService {
     @Override public void onDestroy() { halt(); super.onDestroy(); }
 
     private void scan() {
-        Set<String> seen = new HashSet<>();
         for (int t = 10; t <= 1000 && !dead; t += 10) {
-            for (String hp : fetch(API + t)) {
-                if (dead) return;
-                if (!seen.add(hp)) continue;
-                if (probe(hp) && !dead && up(hp)) {
-                    emit(2, hp);
-                    updNotif(hp);
-                    return;
-                }
+            String hp = find(API + t);
+            if (hp != null && !dead && up(hp)) {
+                emit(2, hp);
+                updNotif(hp);
+                return;
             }
         }
         fail();
     }
 
-    private List<String> fetch(String url) {
-        List<String> out = new ArrayList<>();
+    private String find(String url) {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
@@ -106,7 +95,7 @@ public class ProxyVpn extends VpnService {
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()))) {
                     for (String s; (s = r.readLine()) != null && !dead; ) {
                         String p = parse(s);
-                        if (p != null) out.add(p);
+                        if (p != null) return p;
                     }
                 }
             }
@@ -114,17 +103,13 @@ public class ProxyVpn extends VpnService {
         } finally {
             if (c != null) c.disconnect();
         }
-        return out;
+        return null;
     }
 
     private static String parse(String s) {
         s = s.trim();
         int idx = s.indexOf("://");
-        if (idx != -1) {
-            String sch = s.substring(0, idx).toLowerCase(Locale.US);
-            if (!sch.equals("http") && !sch.equals("https")) return null;
-            s = s.substring(idx + 3);
-        }
+        if (idx != -1) s = s.substring(idx + 3);
         int sl = s.indexOf('/');
         if (sl != -1) s = s.substring(0, sl);
         int col = s.lastIndexOf(':');
@@ -132,23 +117,18 @@ public class ProxyVpn extends VpnService {
         String h = s.substring(0, col).trim();
         try {
             int p = Integer.parseInt(s.substring(col + 1).trim());
-            return (p > 0 && p < 65536 && !h.isEmpty()) ? h + ":" + p : null;
+            return (!h.isEmpty() && okPort(p)) ? h + ":" + p : null;
         } catch (NumberFormatException e) {
             return null;
         }
     }
 
-    private static boolean probe(String hp) {
-        int col = hp.lastIndexOf(':');
-        try (Socket s = new Socket()) {
-            s.connect(new InetSocketAddress(hp.substring(0, col), Integer.parseInt(hp.substring(col + 1))), 1500);
-            s.setSoTimeout(1500);
-            s.getOutputStream().write(REQ);
-            String line = new BufferedReader(new InputStreamReader(s.getInputStream())).readLine();
-            return line != null && line.contains(" 200");
-        } catch (Exception ignored) {
-            return false;
-        }
+
+    private static boolean okPort(int p) {
+        return switch (p) {
+            case 80, 443, 1080, 3128, 8000, 8001, 8008, 8080, 8081, 8082, 8088, 8443, 8888, 10080, 18080, 21080 -> true;
+            default -> false;
+        };
     }
 
     private boolean up(String hp) {
