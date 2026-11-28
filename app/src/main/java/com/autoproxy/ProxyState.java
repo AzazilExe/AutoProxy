@@ -8,7 +8,6 @@ public final class ProxyState {
     public static final String ACTION_STATE_CHANGED = "com.autoproxy.STATE_CHANGED";
 
     public static volatile int state = STATE_OFF;
-    public static volatile String statusText = "OFF";
     public static volatile String activeProxy = "";
 
     private ProxyState() {}

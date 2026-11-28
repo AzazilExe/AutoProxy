@@ -32,7 +32,6 @@ public class AutoProxyVpnService extends VpnService {
 
     private static final String API_BASE =
             "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&timeout=";
-    // Menggunakan HTTPS agar wajib lolos HTTP CONNECT tunnel + TLS handshake (fix ERR_TUNNEL_CONNECTION_FAILED)
     private static final String TEST_URL =
             "https://connectivitycheck.gstatic.com/generate_204";
     private static final String CHANNEL_ID = "proxy_vpn";
@@ -73,8 +72,8 @@ public class AutoProxyVpnService extends VpnService {
     private void startProxySearch() {
         cancelled = false;
         createNotificationChannel();
-        updateState(ProxyState.STATE_SEARCHING, "Mencari proxy...", "");
-        startAsForeground("Mencari proxy tercepat...");
+        updateState(ProxyState.STATE_SEARCHING, "");
+        startAsForeground("Mencari proxy...");
 
         workerThread = new Thread(this::findAndConnectLoop, "AutoProxyFinder");
         workerThread.start();
@@ -83,10 +82,9 @@ public class AutoProxyVpnService extends VpnService {
     private void findAndConnectLoop() {
         Set<String> tested = new HashSet<>();
 
-        // Timeout 1 sampai 1024 kenaikan 2x: 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024
-        for (int timeout = 1; timeout <= 1024 && !cancelled; timeout *= 2) {
-            updateState(ProxyState.STATE_SEARCHING, "Timeout " + timeout + "ms...", "");
-            updateNotification("Cek daftar proxy (timeout " + timeout + "ms)...");
+        // Timeout 10 sampai 1000 jarak per 10: 10, 20, 30, ..., 1000
+        for (int timeout = 10; timeout <= 1000 && !cancelled; timeout += 10) {
+            updateNotification("Cek proxy (timeout " + timeout + "ms)...");
 
             List<String[]> proxies = fetchProxies(timeout);
             for (String[] entry : proxies) {
@@ -100,12 +98,10 @@ public class AutoProxyVpnService extends VpnService {
                     continue;
                 }
 
-                updateState(ProxyState.STATE_SEARCHING, "Test " + key + " (" + timeout + "ms)", "");
                 if (testHttpsProxy(host, port)) {
                     if (cancelled) return;
-                    // Test HTTPS CONNECT berhasil -> langsung pakai dan stop looping
                     if (activateProxy(host, port)) {
-                        updateState(ProxyState.STATE_CONNECTED, "ON • " + key, key);
+                        updateState(ProxyState.STATE_CONNECTED, key);
                         updateNotification("Aktif: " + key);
                         return;
                     }
@@ -114,7 +110,7 @@ public class AutoProxyVpnService extends VpnService {
         }
 
         if (!cancelled) {
-            updateState(ProxyState.STATE_OFF, "Proxy tidak ditemukan", "");
+            updateState(ProxyState.STATE_OFF, "");
             stopForegroundCompat();
             stopSelf();
         }
@@ -190,9 +186,7 @@ public class AutoProxyVpnService extends VpnService {
             conn.setReadTimeout(3000);
             conn.setInstanceFollowRedirects(false);
             conn.setRequestMethod("GET");
-            int code = conn.getResponseCode();
-            // Wajib 204 No Content via HTTPS CONNECT agar bebas ERR_TUNNEL_CONNECTION_FAILED
-            return code == 204;
+            return conn.getResponseCode() == 204;
         } catch (Exception ignored) {
             return false;
         } finally {
@@ -252,13 +246,12 @@ public class AutoProxyVpnService extends VpnService {
             }
             vpnInterface = null;
         }
-        updateState(ProxyState.STATE_OFF, "OFF", "");
+        updateState(ProxyState.STATE_OFF, "");
         stopForegroundCompat();
     }
 
-    private void updateState(int state, String text, String proxy) {
+    private void updateState(int state, String proxy) {
         ProxyState.state = state;
-        ProxyState.statusText = text;
         ProxyState.activeProxy = proxy;
 
         Intent i = new Intent(ProxyState.ACTION_STATE_CHANGED);
