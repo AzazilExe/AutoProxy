@@ -43,6 +43,7 @@ public class ProxyVpn extends VpnService {
     private static final String TARGET = "https://www.pornhub.com/";
     private static final String CH = "p";
     private static final String ACT_STOP = "0";
+    private static final int TOP_N = 5;
 
     static volatile int state;
     static volatile String active = "";
@@ -87,17 +88,24 @@ public class ProxyVpn extends VpnService {
         List<String> list = fetch();
         if (dead || list.isEmpty()) { fail(); return; }
 
-        ExecutorService pool = Executors.newFixedThreadPool(Math.min(list.size(), 96));
-        racePool = pool;
-        AtomicReference<String> win = new AtomicReference<>();
+        List<String> top = new ArrayList<>(TOP_N);
+        AtomicInteger hits = new AtomicInteger();
         AtomicInteger left = new AtomicInteger(list.size());
         CountDownLatch done = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(Math.min(list.size(), 96));
+        racePool = pool;
 
         for (String hp : list) {
             pool.execute(() -> {
                 try {
-                    if (!dead && win.get() == null && probe(hp) && !dead && win.compareAndSet(null, hp))
-                        done.countDown();
+                    if (!dead && hits.get() < TOP_N && probe(hp) && !dead) {
+                        synchronized (top) {
+                            if (top.size() < TOP_N) {
+                                top.add(hp);
+                                if (hits.incrementAndGet() >= TOP_N) done.countDown();
+                            }
+                        }
+                    }
                 } finally {
                     if (left.decrementAndGet() == 0) done.countDown();
                 }
@@ -106,6 +114,28 @@ public class ProxyVpn extends VpnService {
 
         try { done.await(); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
         finally { pool.shutdownNow(); racePool = null; }
+
+        if (dead || top.isEmpty()) { fail(); return; }
+
+        AtomicReference<String> win = new AtomicReference<>();
+        AtomicInteger left2 = new AtomicInteger(top.size());
+        CountDownLatch done2 = new CountDownLatch(1);
+        ExecutorService pool2 = Executors.newFixedThreadPool(top.size());
+        racePool = pool2;
+
+        for (String hp : top) {
+            pool2.execute(() -> {
+                try {
+                    if (!dead && win.get() == null && probe1k(hp) && !dead && win.compareAndSet(null, hp))
+                        done2.countDown();
+                } finally {
+                    if (left2.decrementAndGet() == 0) done2.countDown();
+                }
+            });
+        }
+
+        try { done2.await(); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+        finally { pool2.shutdownNow(); racePool = null; }
 
         String best = win.get();
         if (!dead && best != null && up(best)) {
@@ -159,19 +189,43 @@ public class ProxyVpn extends VpnService {
         }
     }
 
+    private static HttpURLConnection open(String hp, int ms) throws IOException {
+        int col = hp.lastIndexOf(':');
+        Proxy px = new Proxy(Proxy.Type.HTTP, new InetSocketAddress(hp.substring(0, col), Integer.parseInt(hp.substring(col + 1))));
+        HttpURLConnection c = (HttpURLConnection) new URL(TARGET).openConnection(px);
+        c.setConnectTimeout(ms);
+        c.setReadTimeout(ms);
+        c.setRequestProperty("User-Agent", "Mozilla/5.0");
+        return c;
+    }
+
     private static boolean probe(String hp) {
         HttpURLConnection c = null;
         try {
-            int col = hp.lastIndexOf(':');
-            Proxy px = new Proxy(Proxy.Type.HTTP, new InetSocketAddress(hp.substring(0, col), Integer.parseInt(hp.substring(col + 1))));
-            c = (HttpURLConnection) new URL(TARGET).openConnection(px);
-            c.setConnectTimeout(3000);
-            c.setReadTimeout(3000);
+            c = open(hp, 3000);
             c.setInstanceFollowRedirects(false);
             c.setRequestMethod("HEAD");
-            c.setRequestProperty("User-Agent", "Mozilla/5.0");
             int code = c.getResponseCode();
             return code >= 200 && code < 400;
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private static boolean probe1k(String hp) {
+        HttpURLConnection c = null;
+        try {
+            c = open(hp, 4000);
+            c.setInstanceFollowRedirects(true);
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 400) return false;
+            InputStream in = c.getInputStream();
+            byte[] b = new byte[1024];
+            int got = 0;
+            for (int n; got < 1024 && (n = in.read(b, 0, 1024 - got)) != -1; ) got += n;
+            return got >= 1024;
         } catch (Exception ignored) {
             return false;
         } finally {
