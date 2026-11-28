@@ -22,12 +22,12 @@ jobs:
           gradle-version: '8.7'
 
       - name: Install Zopfli (advzip)
-        run: sudo apt-get update && sudo apt-get install -y advancecomp zip
+        run: sudo apt-get update && sudo apt-get install -y advancecomp zip unzip
 
       - name: Build release APK
         run: gradle assembleRelease --no-daemon
 
-      - name: Strip metadata, Zopfli-100 recompress & ECDSA v2-only sign
+      - name: Strip metadata, Zopfli-100 recompress (keep resources.arsc stored) & ECDSA v2-only sign
         run: |
           APK="app/build/outputs/apk/release/app-release.apk"
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
@@ -35,6 +35,11 @@ jobs:
             -alias k -keyalg EC -groupname secp256r1 -validity 10000 -dname "CN=A"
           zip -d "$APK" "META-INF/*" || true
           advzip -z -4 -i 100 "$APK"
+          if unzip -p "$APK" resources.arsc > resources.arsc 2>/dev/null; then
+            zip -d "$APK" resources.arsc
+            zip -0 -X -j "$APK" resources.arsc
+            rm -f resources.arsc
+          fi
           "$BUILD_TOOLS/zipalign" -f -p 4 "$APK" aligned.apk
           "$BUILD_TOOLS/apksigner" sign \
             --min-sdk-version 29 \
@@ -43,6 +48,8 @@ jobs:
             --v3-signing-enabled false \
             --ks ecdsa.jks --ks-pass pass:autoproxy --key-pass pass:autoproxy \
             --out "$APK" aligned.apk
+          "$BUILD_TOOLS/zipalign" -c -p 4 "$APK"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$APK"
           ls -lh "$APK"
 
       - uses: actions/upload-artifact@v4
