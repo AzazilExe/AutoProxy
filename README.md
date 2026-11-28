@@ -1,20 +1,11 @@
 # AutoProxy (`com.autoproxy`)
 
-Aplikasi Android ultra-ringan (pure Java, tanpa root, tanpa dependency eksternal) untuk mencari, memfilter berdasarkan wilayah/sub-wilayah, dan mengaktifkan proxy tercepat dari ProxyScrape API.
-
-## Fitur Lokasi (UN M49 Regions & Subregions)
-- **All** (semua negara)
-- **Africa:** Eastern, Middle, Northern, Southern, Western Africa
-- **Americas:** Northern America, Latin America and the Caribbean (Caribbean, Central America, South America)
-- **Asia:** Central, Eastern, Southeastern, Southern, Western Asia
-- **Europe:** Eastern, Northern, Southern, Western Europe
-- **Oceania:** Australia and New Zealand, Melanesia, Micronesia, Polynesia
-- **Antarctica**
+Aplikasi Android ultra-ringan (pure Java, tanpa root, tanpa dependency eksternal) untuk mencari dan mengaktifkan proxy tercepat yang bisa mengakses `https://www.pornhub.com/` dari ProxyScrape API.
 
 ## Cara Kerja
-1. Mengambil daftar proxy HTTP sesuai lokasi yang dipilih (server-side `&country=` dengan fallback client-side JSON `ip_data.countryCode`).
-2. Menjalankan tes ping paralel dan langsung menyalurkan proxy tercepat ke 5 slot tes download `https://speed.cloudflare.com/__down?bytes=512`.
-3. Proxy pertama yang lolos download 512 byte langsung aktif via VPN HTTP Proxy (`VpnService`).
+1. Mengambil daftar proxy HTTP dari `https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http`.
+2. Seluruh proxy langsung dilombakan paralel (`HEAD https://www.pornhub.com/` via HTTPS proxy).
+3. Proxy pertama yang paling cepat merespons (`2xx`/`3xx`) langsung aktif via VPN HTTP Proxy (`VpnService`) dan seluruh tes lainnya otomatis dihentikan.
 
 ## Build via GitHub Actions
 1. Upload isi ZIP ini ke repository GitHub.

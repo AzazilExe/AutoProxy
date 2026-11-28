@@ -13,17 +13,12 @@ import android.os.Build;
 import android.os.ParcelFileDescriptor;
 import android.service.quicksettings.TileService;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
-import java.net.Socket;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -42,21 +37,17 @@ public class AutoProxyVpnService extends VpnService {
 
     public static final String ACTION_START = "com.autoproxy.START";
     public static final String ACTION_STOP = "com.autoproxy.STOP";
-    public static final String ACTION_RESTART = "com.autoproxy.RESTART";
 
-    private static final String API_BASE =
+    private static final String API_URL =
             "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http";
-    private static final String TEST_URL =
-            "https://speed.cloudflare.com/__down?bytes=512";
-    private static final int BATCH_DOWNLOAD_SIZE = 5;
+    private static final String TARGET_URL = "https://www.pornhub.com/";
     private static final int MAX_CONCURRENT_SOCKETS = 128;
     private static final String CHANNEL_ID = "proxy_vpn";
     private static final int NOTIF_ID = 1;
 
     private volatile boolean cancelled;
     private Thread workerThread;
-    private volatile ExecutorService activePingExecutor;
-    private volatile ExecutorService activeDlExecutor;
+    private volatile ExecutorService activeExecutor;
     private ParcelFileDescriptor vpnInterface;
     private LocalProxyRelay localRelay;
 
@@ -67,12 +58,6 @@ public class AutoProxyVpnService extends VpnService {
             stopProxy();
             stopSelf();
             return START_NOT_STICKY;
-        }
-
-        if (ACTION_RESTART.equals(action)) {
-            stopProxy();
-            startProxySearch();
-            return START_STICKY;
         }
 
         if (ProxyState.state == ProxyState.STATE_OFF) {
@@ -96,19 +81,15 @@ public class AutoProxyVpnService extends VpnService {
     private void startProxySearch() {
         cancelled = false;
         createNotificationChannel();
-        String regionLabel = ProxyRegions.getSelectionLabel(this);
         updateState(ProxyState.STATE_SEARCHING, "");
-        startAsForeground("Mengambil proxy [" + regionLabel + "]...");
+        startAsForeground("Mengambil daftar proxy...");
 
-        workerThread = new Thread(this::findFastestProxyAndConnect, "ProxyRace");
+        workerThread = new Thread(this::raceProxiesForTarget, "ProxyRace");
         workerThread.start();
     }
 
-    private void findFastestProxyAndConnect() {
-        String regionLabel = ProxyRegions.getSelectionLabel(this);
-        String countryCsv = ProxyRegions.getCountryCodesCsv(this);
-
-        List<String[]> proxies = fetchProxiesByLocation(countryCsv);
+    private void raceProxiesForTarget() {
+        List<String[]> proxies = fetchAllProxies();
         if (cancelled) return;
 
         if (proxies.isEmpty()) {
@@ -116,27 +97,25 @@ public class AutoProxyVpnService extends VpnService {
             return;
         }
 
-        updateNotification("Ping & tes 512B [" + regionLabel + "] (" + proxies.size() + ")...");
+        updateNotification("Tes akses pornhub.com (" + proxies.size() + " proxy)...");
 
-        ExecutorService pingExecutor = Executors.newCachedThreadPool();
-        ExecutorService dlExecutor = Executors.newFixedThreadPool(BATCH_DOWNLOAD_SIZE);
-        activePingExecutor = pingExecutor;
-        activeDlExecutor = dlExecutor;
+        ExecutorService executor = Executors.newCachedThreadPool();
+        activeExecutor = executor;
 
         Semaphore socketPermits = new Semaphore(MAX_CONCURRENT_SOCKETS);
         AtomicBoolean winnerFound = new AtomicBoolean(false);
         AtomicReference<String[]> winner = new AtomicReference<>(null);
-        AtomicInteger activeTasks = new AtomicInteger(proxies.size());
+        AtomicInteger remaining = new AtomicInteger(proxies.size());
         CountDownLatch doneLatch = new CountDownLatch(1);
 
         for (final String[] entry : proxies) {
             if (cancelled || winnerFound.get()) {
-                if (activeTasks.decrementAndGet() == 0) doneLatch.countDown();
+                if (remaining.decrementAndGet() == 0) doneLatch.countDown();
                 continue;
             }
 
             try {
-                pingExecutor.execute(() -> {
+                executor.execute(() -> {
                     boolean acquired = false;
                     try {
                         if (cancelled || winnerFound.get()) return;
@@ -147,34 +126,22 @@ public class AutoProxyVpnService extends VpnService {
                         String host = entry[0];
                         int port = Integer.parseInt(entry[1]);
 
-                        if (pingProxy(host, port) >= 0 && !cancelled && !winnerFound.get()) {
-                            activeTasks.incrementAndGet();
-                            dlExecutor.execute(() -> {
-                                try {
-                                    if (cancelled || winnerFound.get()) return;
-                                    int ms = testDownload512ViaProxy(host, port);
-                                    if (ms >= 0 && !cancelled && winnerFound.compareAndSet(false, true)) {
-                                        winner.set(new String[]{host, String.valueOf(port), String.valueOf(ms)});
-                                        doneLatch.countDown();
-                                    }
-                                } finally {
-                                    if (activeTasks.decrementAndGet() == 0) {
-                                        doneLatch.countDown();
-                                    }
-                                }
-                            });
+                        int ms = testTargetViaProxy(host, port);
+                        if (ms >= 0 && !cancelled && winnerFound.compareAndSet(false, true)) {
+                            winner.set(new String[]{host, String.valueOf(port), String.valueOf(ms)});
+                            doneLatch.countDown();
                         }
                     } catch (InterruptedException ignored) {
                         Thread.currentThread().interrupt();
                     } finally {
                         if (acquired) socketPermits.release();
-                        if (activeTasks.decrementAndGet() == 0) {
+                        if (remaining.decrementAndGet() == 0) {
                             doneLatch.countDown();
                         }
                     }
                 });
             } catch (Throwable ignored) {
-                if (activeTasks.decrementAndGet() == 0) {
+                if (remaining.decrementAndGet() == 0) {
                     doneLatch.countDown();
                 }
             }
@@ -185,10 +152,8 @@ public class AutoProxyVpnService extends VpnService {
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt();
         } finally {
-            pingExecutor.shutdownNow();
-            dlExecutor.shutdownNow();
-            activePingExecutor = null;
-            activeDlExecutor = null;
+            executor.shutdownNow();
+            activeExecutor = null;
         }
 
         if (cancelled) return;
@@ -201,7 +166,7 @@ public class AutoProxyVpnService extends VpnService {
             String key = host + ":" + port;
             if (activateProxy(host, port)) {
                 updateState(ProxyState.STATE_CONNECTED, key);
-                updateNotification("Aktif [" + regionLabel + "]: " + key + " (" + ms + "ms)");
+                updateNotification("Aktif: " + key + " (" + ms + "ms)");
                 return;
             }
         }
@@ -217,27 +182,12 @@ public class AutoProxyVpnService extends VpnService {
         }
     }
 
-    private List<String[]> fetchProxiesByLocation(String countryCsv) {
-        if (countryCsv == null || countryCsv.isEmpty()) {
-            return fetchPlainProxies(API_BASE);
-        }
-
-        // 1. Coba filter server-side ProxyScrape (&country=XX,YY,...)
-        List<String[]> serverFiltered = fetchPlainProxies(API_BASE + "&country=" + countryCsv);
-        if (!serverFiltered.isEmpty() || cancelled) {
-            return serverFiltered;
-        }
-
-        // 2. Fallback: ambil format JSON dan filter client-side berdasarkan ip_data.countryCode
-        return fetchJsonFilteredProxies(ProxyRegions.getCountryCodeSet(countryCsv));
-    }
-
-    private List<String[]> fetchPlainProxies(String urlStr) {
+    private List<String[]> fetchAllProxies() {
         List<String[]> result = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
         HttpURLConnection conn = null;
         try {
-            URL url = new URL(urlStr);
+            URL url = new URL(API_URL);
             conn = (HttpURLConnection) url.openConnection();
             conn.setConnectTimeout(6000);
             conn.setReadTimeout(6000);
@@ -256,58 +206,6 @@ public class AutoProxyVpnService extends VpnService {
                 reader.close();
             }
         } catch (IOException ignored) {
-        } finally {
-            if (conn != null) conn.disconnect();
-        }
-        return result;
-    }
-
-    private List<String[]> fetchJsonFilteredProxies(Set<String> allowedCountries) {
-        List<String[]> result = new ArrayList<>();
-        if (allowedCountries == null || allowedCountries.isEmpty()) return result;
-
-        Set<String> seen = new LinkedHashSet<>();
-        HttpURLConnection conn = null;
-        try {
-            URL url = new URL(API_BASE + "&format=json");
-            conn = (HttpURLConnection) url.openConnection();
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(8000);
-            conn.setRequestMethod("GET");
-
-            if (conn.getResponseCode() == HttpURLConnection.HTTP_OK) {
-                StringBuilder sb = new StringBuilder();
-                BufferedReader reader = new BufferedReader(
-                        new InputStreamReader(conn.getInputStream()));
-                String line;
-                while ((line = reader.readLine()) != null && !cancelled) {
-                    sb.append(line);
-                }
-                reader.close();
-
-                JSONObject root = new JSONObject(sb.toString());
-                JSONArray arr = root.optJSONArray("proxies");
-                if (arr != null) {
-                    for (int i = 0; i < arr.length() && !cancelled; i++) {
-                        JSONObject item = arr.optJSONObject(i);
-                        if (item == null) continue;
-                        JSONObject ipData = item.optJSONObject("ip_data");
-                        if (ipData == null) continue;
-                        String cc = ipData.optString("countryCode", "").toUpperCase(Locale.US);
-                        if (!allowedCountries.contains(cc)) continue;
-
-                        String ip = item.optString("ip", "").trim();
-                        int port = item.optInt("port", -1);
-                        if (!ip.isEmpty() && port >= 1 && port <= 65535) {
-                            String key = ip + ":" + port;
-                            if (seen.add(key)) {
-                                result.add(new String[]{ip, String.valueOf(port)});
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (Exception ignored) {
         } finally {
             if (conn != null) conn.disconnect();
         }
@@ -346,48 +244,21 @@ public class AutoProxyVpnService extends VpnService {
         }
     }
 
-    private int pingProxy(String host, int port) {
-        Socket socket = null;
-        try {
-            long start = System.nanoTime();
-            socket = new Socket();
-            socket.connect(new InetSocketAddress(host, port), 2000);
-            long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
-            return (int) Math.max(1L, elapsedMs);
-        } catch (Exception ignored) {
-            return -1;
-        } finally {
-            if (socket != null) {
-                try { socket.close(); } catch (IOException ignored) {}
-            }
-        }
-    }
-
-    private int testDownload512ViaProxy(String host, int port) {
+    // Tes langsung akses HTTPS ke pornhub.com via proxy, mengembalikan waktu respon (ms) atau -1 jika gagal
+    private int testTargetViaProxy(String host, int port) {
         HttpURLConnection conn = null;
         try {
             long start = System.nanoTime();
             Proxy proxy = new Proxy(Proxy.Type.HTTP, new InetSocketAddress(host, port));
-            conn = (HttpURLConnection) new URL(TEST_URL).openConnection(proxy);
+            conn = (HttpURLConnection) new URL(TARGET_URL).openConnection(proxy);
             conn.setConnectTimeout(3000);
             conn.setReadTimeout(3000);
             conn.setInstanceFollowRedirects(false);
-            conn.setRequestMethod("GET");
+            conn.setRequestMethod("HEAD");
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0");
 
-            if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) {
-                return -1;
-            }
-
-            int totalRead = 0;
-            byte[] buf = new byte[512];
-            try (InputStream in = conn.getInputStream()) {
-                int len;
-                while ((len = in.read(buf)) != -1) {
-                    totalRead += len;
-                }
-            }
-
-            if (totalRead >= 512) {
+            int code = conn.getResponseCode();
+            if (code >= 200 && code < 400) {
                 long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
                 return (int) Math.max(1L, elapsedMs);
             }
@@ -436,15 +307,10 @@ public class AutoProxyVpnService extends VpnService {
 
     private void stopProxy() {
         cancelled = true;
-        ExecutorService pExec = activePingExecutor;
-        if (pExec != null) {
-            pExec.shutdownNow();
-            activePingExecutor = null;
-        }
-        ExecutorService dExec = activeDlExecutor;
-        if (dExec != null) {
-            dExec.shutdownNow();
-            activeDlExecutor = null;
+        ExecutorService exec = activeExecutor;
+        if (exec != null) {
+            exec.shutdownNow();
+            activeExecutor = null;
         }
         if (workerThread != null) {
             workerThread.interrupt();
