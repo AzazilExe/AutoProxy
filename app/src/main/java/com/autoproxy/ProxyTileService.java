@@ -18,7 +18,7 @@ public class ProxyTileService extends TileService {
     @Override
     public void onClick() {
         super.onClick();
-        if (ProxyState.state == ProxyState.STATE_OFF) {
+        if (!ProxyState.active) {
             Intent prep = VpnService.prepare(this);
             if (prep != null) {
                 Intent act = new Intent(this, MainActivity.class);
@@ -47,23 +47,7 @@ public class ProxyTileService extends TileService {
     private void syncTile() {
         Tile tile = getQsTile();
         if (tile == null) return;
-
-        if (ProxyState.state == ProxyState.STATE_CONNECTED) {
-            tile.setState(Tile.STATE_ACTIVE);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                tile.setSubtitle(ProxyState.activeProxy);
-            }
-        } else if (ProxyState.state == ProxyState.STATE_SEARCHING) {
-            tile.setState(Tile.STATE_ACTIVE);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                tile.setSubtitle("Mencari...");
-            }
-        } else {
-            tile.setState(Tile.STATE_INACTIVE);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                tile.setSubtitle("OFF");
-            }
-        }
+        tile.setState(ProxyState.active ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         tile.updateTile();
     }
 }

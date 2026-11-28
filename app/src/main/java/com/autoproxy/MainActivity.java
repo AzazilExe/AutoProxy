@@ -122,7 +122,7 @@ public class MainActivity extends Activity {
 
     private void syncUi() {
         updatingUi = true;
-        toggleSwitch.setChecked(ProxyState.state != ProxyState.STATE_OFF);
+        toggleSwitch.setChecked(ProxyState.active);
         updatingUi = false;
     }
 }
