@@ -20,8 +20,10 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
+import java.net.Socket;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -40,13 +42,14 @@ public class AutoProxyVpnService extends VpnService {
     private static final String API_URL =
             "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies";
     private static final String TEST_URL =
-            "https://speed.cloudflare.com/__down?bytes=128";
+            "https://speed.cloudflare.com/__down?bytes=512";
+    private static final int TOP_PING_COUNT = 5;
     private static final String CHANNEL_ID = "proxy_vpn";
     private static final int NOTIF_ID = 1;
 
     private volatile boolean cancelled;
     private Thread workerThread;
-    private volatile ExecutorService raceExecutor;
+    private volatile ExecutorService activeExecutor;
     private ParcelFileDescriptor vpnInterface;
     private LocalProxyRelay localRelay;
 
@@ -83,11 +86,11 @@ public class AutoProxyVpnService extends VpnService {
         updateState(ProxyState.STATE_SEARCHING, "");
         startAsForeground("Mengambil daftar proxy...");
 
-        workerThread = new Thread(this::raceProxiesAndConnect, "ProxyRace");
+        workerThread = new Thread(this::findFastestProxyAndConnect, "ProxyRace");
         workerThread.start();
     }
 
-    private void raceProxiesAndConnect() {
+    private void findFastestProxyAndConnect() {
         List<String[]> proxies = fetchAllProxies();
         if (cancelled) return;
 
@@ -96,19 +99,103 @@ public class AutoProxyVpnService extends VpnService {
             return;
         }
 
-        updateNotification("Tes download 128B via " + proxies.size() + " proxy...");
+        // Tahap 1: Tes ping paralel tanpa limit thread, ambil Top 5 tercepat
+        updateNotification("Ping " + proxies.size() + " proxy (ambil top " + TOP_PING_COUNT + ")...");
+        List<String[]> topProxies = raceTopPing(proxies, TOP_PING_COUNT);
+        if (cancelled) return;
 
-        // Tanpa limit thread: semua proxy langsung lomba download 128 byte bersamaan
+        if (topProxies.isEmpty()) {
+            stopOnFailure();
+            return;
+        }
+
+        // Tahap 2: Lomba download 512 byte dari Top 5 tercepat
+        updateNotification("Tes download 512B (top " + topProxies.size() + ")...");
+        String[] winner = raceDownload512(topProxies);
+        if (cancelled) return;
+
+        if (winner != null) {
+            String host = winner[0];
+            int port = Integer.parseInt(winner[1]);
+            String ms = winner[2];
+            String key = host + ":" + port;
+            if (activateProxy(host, port)) {
+                updateState(ProxyState.STATE_CONNECTED, key);
+                updateNotification("Aktif: " + key + " (" + ms + "ms)");
+                return;
+            }
+        }
+
+        stopOnFailure();
+    }
+
+    private List<String[]> raceTopPing(List<String[]> proxies, int limit) {
         ExecutorService executor = Executors.newCachedThreadPool();
-        raceExecutor = executor;
+        activeExecutor = executor;
 
-        AtomicBoolean winnerFound = new AtomicBoolean(false);
-        AtomicReference<String[]> winner = new AtomicReference<>(null);
-        AtomicInteger winnerTimeMs = new AtomicInteger(-1);
+        int target = Math.min(limit, proxies.size());
+        List<String[]> topList = Collections.synchronizedList(new ArrayList<>(target));
+        AtomicBoolean targetReached = new AtomicBoolean(false);
         AtomicInteger remaining = new AtomicInteger(proxies.size());
         CountDownLatch doneLatch = new CountDownLatch(1);
 
         for (final String[] entry : proxies) {
+            if (cancelled || targetReached.get()) break;
+
+            try {
+                executor.execute(() -> {
+                    try {
+                        if (cancelled || targetReached.get()) return;
+
+                        String host = entry[0];
+                        int port = Integer.parseInt(entry[1]);
+
+                        if (pingProxy(host, port) >= 0) {
+                            synchronized (topList) {
+                                if (!cancelled && topList.size() < target) {
+                                    topList.add(entry);
+                                    if (topList.size() >= target) {
+                                        targetReached.set(true);
+                                        doneLatch.countDown();
+                                    }
+                                }
+                            }
+                        }
+                    } finally {
+                        if (remaining.decrementAndGet() == 0) {
+                            doneLatch.countDown();
+                        }
+                    }
+                });
+            } catch (Throwable ignored) {
+                if (remaining.decrementAndGet() == 0) {
+                    doneLatch.countDown();
+                }
+            }
+        }
+
+        try {
+            doneLatch.await();
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        } finally {
+            executor.shutdownNow();
+            activeExecutor = null;
+        }
+
+        return new ArrayList<>(topList);
+    }
+
+    private String[] raceDownload512(List<String[]> candidates) {
+        ExecutorService executor = Executors.newCachedThreadPool();
+        activeExecutor = executor;
+
+        AtomicBoolean winnerFound = new AtomicBoolean(false);
+        AtomicReference<String[]> winner = new AtomicReference<>(null);
+        AtomicInteger remaining = new AtomicInteger(candidates.size());
+        CountDownLatch doneLatch = new CountDownLatch(1);
+
+        for (final String[] entry : candidates) {
             if (cancelled || winnerFound.get()) break;
 
             try {
@@ -119,11 +206,10 @@ public class AutoProxyVpnService extends VpnService {
                         String host = entry[0];
                         int port = Integer.parseInt(entry[1]);
 
-                        int elapsedMs = testDownloadViaProxy(host, port);
+                        int elapsedMs = testDownload512ViaProxy(host, port);
                         if (elapsedMs >= 0) {
                             if (!cancelled && winnerFound.compareAndSet(false, true)) {
-                                winner.set(entry);
-                                winnerTimeMs.set(elapsedMs);
+                                winner.set(new String[]{host, String.valueOf(port), String.valueOf(elapsedMs)});
                                 doneLatch.countDown();
                             }
                         }
@@ -146,25 +232,10 @@ public class AutoProxyVpnService extends VpnService {
             Thread.currentThread().interrupt();
         } finally {
             executor.shutdownNow();
-            raceExecutor = null;
+            activeExecutor = null;
         }
 
-        if (cancelled) return;
-
-        String[] fastest = winner.get();
-        if (fastest != null) {
-            String host = fastest[0];
-            int port = Integer.parseInt(fastest[1]);
-            String key = host + ":" + port;
-            int ms = winnerTimeMs.get();
-            if (activateProxy(host, port)) {
-                updateState(ProxyState.STATE_CONNECTED, key);
-                updateNotification("Aktif: " + key + " (" + ms + "ms)");
-                return;
-            }
-        }
-
-        stopOnFailure();
+        return winner.get();
     }
 
     private void stopOnFailure() {
@@ -237,8 +308,26 @@ public class AutoProxyVpnService extends VpnService {
         }
     }
 
-    // Download 128 byte dari Cloudflare via proxy, mengembalikan waktu total (ms) atau -1 jika gagal
-    private int testDownloadViaProxy(String host, int port) {
+    // TCP ping langsung ke host:port proxy
+    private int pingProxy(String host, int port) {
+        Socket socket = null;
+        try {
+            long start = System.nanoTime();
+            socket = new Socket();
+            socket.connect(new InetSocketAddress(host, port), 2500);
+            long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+            return (int) Math.max(1L, elapsedMs);
+        } catch (Exception ignored) {
+            return -1;
+        } finally {
+            if (socket != null) {
+                try { socket.close(); } catch (IOException ignored) {}
+            }
+        }
+    }
+
+    // Download 512 byte dari Cloudflare via proxy
+    private int testDownload512ViaProxy(String host, int port) {
         HttpURLConnection conn = null;
         try {
             long start = System.nanoTime();
@@ -254,7 +343,7 @@ public class AutoProxyVpnService extends VpnService {
             }
 
             int totalRead = 0;
-            byte[] buf = new byte[256];
+            byte[] buf = new byte[512];
             try (InputStream in = conn.getInputStream()) {
                 int len;
                 while ((len = in.read(buf)) != -1) {
@@ -262,7 +351,7 @@ public class AutoProxyVpnService extends VpnService {
                 }
             }
 
-            if (totalRead >= 128) {
+            if (totalRead >= 512) {
                 long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
                 return (int) Math.max(1L, elapsedMs);
             }
@@ -311,10 +400,10 @@ public class AutoProxyVpnService extends VpnService {
 
     private void stopProxy() {
         cancelled = true;
-        ExecutorService exec = raceExecutor;
+        ExecutorService exec = activeExecutor;
         if (exec != null) {
             exec.shutdownNow();
-            raceExecutor = null;
+            activeExecutor = null;
         }
         if (workerThread != null) {
             workerThread.interrupt();
