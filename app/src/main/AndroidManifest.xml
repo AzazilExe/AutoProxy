@@ -9,12 +9,13 @@
         android:allowBackup="false"
         android:icon="@drawable/i"
         android:label="AutoProxy"
+        android:theme="@style/T"
         android:usesCleartextTraffic="true">
 
         <activity
             android:name=".a"
             android:exported="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

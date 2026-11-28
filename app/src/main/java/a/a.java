@@ -4,25 +4,52 @@ import android.app.Activity;
 import android.content.Intent;
 import android.net.VpnService;
 import android.os.Bundle;
+import android.widget.CompoundButton;
+import android.widget.FrameLayout;
+import android.widget.Switch;
 
-public class a extends Activity {
-    protected void onCreate(Bundle s) {
-        super.onCreate(s);
-        if (b.v != null) {
-            b.v.x();
-        } else {
+public class a extends Activity implements CompoundButton.OnCheckedChangeListener, Runnable {
+    static volatile a u;
+    Switch s;
+
+    protected void onCreate(Bundle d) {
+        super.onCreate(d);
+        s = new Switch(this);
+        s.setScaleX(2f);
+        s.setScaleY(2f);
+        s.setOnCheckedChangeListener(this);
+        setContentView(s, new FrameLayout.LayoutParams(-2, -2, 17));
+    }
+
+    protected void onStart() {
+        super.onStart();
+        u = this;
+        run();
+    }
+
+    protected void onStop() {
+        u = null;
+        super.onStop();
+    }
+
+    public void onCheckedChanged(CompoundButton w, boolean on) {
+        b k = b.v;
+        if (on == (k != null)) return;
+        if (on) {
             Intent p = VpnService.prepare(this);
-            if (p != null) {
-                startActivityForResult(p, 0);
-                return;
-            }
-            startForegroundService(new Intent(this, b.class));
+            if (p != null) startActivityForResult(p, 0);
+            else startForegroundService(new Intent(this, b.class));
+        } else {
+            k.x();
         }
-        finish();
     }
 
     protected void onActivityResult(int q, int r, Intent d) {
         if (r == -1) startForegroundService(new Intent(this, b.class));
-        finish();
+        else run();
+    }
+
+    public void run() {
+        s.setChecked(b.v != null);
     }
 }

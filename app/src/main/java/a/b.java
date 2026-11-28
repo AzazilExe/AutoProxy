@@ -18,6 +18,7 @@ public class b extends VpnService {
     public int onStartCommand(Intent i, int f, int id) {
         if (v == null) {
             v = this;
+            u();
             getSystemService(NotificationManager.class)
                     .createNotificationChannel(new NotificationChannel("a", "a", 1));
             startForeground(1, new Notification.Builder(this, "a")
@@ -43,6 +44,12 @@ public class b extends VpnService {
         try { d.close(); } catch (Throwable ignored) {}
         r = null;
         d = null;
+        u();
         stopSelf();
+    }
+
+    static void u() {
+        a k = a.u;
+        if (k != null) k.runOnUiThread(k);
     }
 }
