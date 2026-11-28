@@ -15,13 +15,12 @@ import android.service.quicksettings.TileService;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
-import java.net.Socket;
+import java.net.Proxy;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -40,9 +39,8 @@ public class AutoProxyVpnService extends VpnService {
 
     private static final String API_URL =
             "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies";
-    private static final byte[] CONNECT_REQ =
-            "CONNECT google.com:443 HTTP/1.1\r\nHost: google.com:443\r\n\r\n"
-                    .getBytes(StandardCharsets.US_ASCII);
+    private static final String TEST_URL =
+            "https://speed.cloudflare.com/__down?bytes=128";
     private static final String CHANNEL_ID = "proxy_vpn";
     private static final int NOTIF_ID = 1;
 
@@ -98,15 +96,15 @@ public class AutoProxyVpnService extends VpnService {
             return;
         }
 
-        updateNotification("Ping google.com via " + proxies.size() + " proxy...");
+        updateNotification("Tes download 128B via " + proxies.size() + " proxy...");
 
-        // Tanpa limit thread: semua proxy langsung lomba 1x CONNECT google.com:443 bersamaan
+        // Tanpa limit thread: semua proxy langsung lomba download 128 byte bersamaan
         ExecutorService executor = Executors.newCachedThreadPool();
         raceExecutor = executor;
 
         AtomicBoolean winnerFound = new AtomicBoolean(false);
         AtomicReference<String[]> winner = new AtomicReference<>(null);
-        AtomicInteger winnerPingMs = new AtomicInteger(-1);
+        AtomicInteger winnerTimeMs = new AtomicInteger(-1);
         AtomicInteger remaining = new AtomicInteger(proxies.size());
         CountDownLatch doneLatch = new CountDownLatch(1);
 
@@ -121,11 +119,11 @@ public class AutoProxyVpnService extends VpnService {
                         String host = entry[0];
                         int port = Integer.parseInt(entry[1]);
 
-                        int pingMs = pingGoogleViaProxy(host, port);
-                        if (pingMs >= 0) {
+                        int elapsedMs = testDownloadViaProxy(host, port);
+                        if (elapsedMs >= 0) {
                             if (!cancelled && winnerFound.compareAndSet(false, true)) {
                                 winner.set(entry);
-                                winnerPingMs.set(pingMs);
+                                winnerTimeMs.set(elapsedMs);
                                 doneLatch.countDown();
                             }
                         }
@@ -158,7 +156,7 @@ public class AutoProxyVpnService extends VpnService {
             String host = fastest[0];
             int port = Integer.parseInt(fastest[1]);
             String key = host + ":" + port;
-            int ms = winnerPingMs.get();
+            int ms = winnerTimeMs.get();
             if (activateProxy(host, port)) {
                 updateState(ProxyState.STATE_CONNECTED, key);
                 updateNotification("Aktif: " + key + " (" + ms + "ms)");
@@ -239,24 +237,32 @@ public class AutoProxyVpnService extends VpnService {
         }
     }
 
-    // 1x CONNECT google.com:443 lewat socket mentah (tanpa root), mengembalikan RTT (ms) atau -1 jika gagal
-    private int pingGoogleViaProxy(String host, int port) {
-        Socket socket = null;
+    // Download 128 byte dari Cloudflare via proxy, mengembalikan waktu total (ms) atau -1 jika gagal
+    private int testDownloadViaProxy(String host, int port) {
+        HttpURLConnection conn = null;
         try {
             long start = System.nanoTime();
-            socket = new Socket();
-            socket.setTcpNoDelay(true);
-            socket.connect(new InetSocketAddress(host, port), 2500);
-            socket.setSoTimeout(2500);
+            Proxy proxy = new Proxy(Proxy.Type.HTTP, new InetSocketAddress(host, port));
+            conn = (HttpURLConnection) new URL(TEST_URL).openConnection(proxy);
+            conn.setConnectTimeout(3000);
+            conn.setReadTimeout(3000);
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestMethod("GET");
 
-            OutputStream out = socket.getOutputStream();
-            out.write(CONNECT_REQ);
-            out.flush();
+            if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                return -1;
+            }
 
-            BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
-            String statusLine = reader.readLine();
-            if (statusLine != null && statusLine.startsWith("HTTP/") && statusLine.contains(" 200")) {
+            int totalRead = 0;
+            byte[] buf = new byte[256];
+            try (InputStream in = conn.getInputStream()) {
+                int len;
+                while ((len = in.read(buf)) != -1) {
+                    totalRead += len;
+                }
+            }
+
+            if (totalRead >= 128) {
                 long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
                 return (int) Math.max(1L, elapsedMs);
             }
@@ -264,9 +270,7 @@ public class AutoProxyVpnService extends VpnService {
         } catch (Exception ignored) {
             return -1;
         } finally {
-            if (socket != null) {
-                try { socket.close(); } catch (IOException ignored) {}
-            }
+            if (conn != null) conn.disconnect();
         }
     }
 
