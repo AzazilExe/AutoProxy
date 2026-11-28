@@ -10,6 +10,7 @@ import android.widget.Switch;
 
 public class a extends Activity implements CompoundButton.OnCheckedChangeListener, Runnable {
     static volatile a u;
+    static boolean q;
     Switch s;
 
     protected void onCreate(Bundle d) {
@@ -21,10 +22,14 @@ public class a extends Activity implements CompoundButton.OnCheckedChangeListene
         setContentView(s, new FrameLayout.LayoutParams(-2, -2, 17));
     }
 
-    protected void onStart() {
-        super.onStart();
+    protected void onResume() {
+        super.onResume();
         u = this;
         run();
+        if (q) {
+            q = false;
+            if (b.v == null) g();
+        }
     }
 
     protected void onStop() {
@@ -35,16 +40,17 @@ public class a extends Activity implements CompoundButton.OnCheckedChangeListene
     public void onCheckedChanged(CompoundButton w, boolean on) {
         b k = b.v;
         if (on == (k != null)) return;
-        if (on) {
-            Intent p = VpnService.prepare(this);
-            if (p != null) startActivityForResult(p, 0);
-            else startForegroundService(new Intent(this, b.class));
-        } else {
-            k.x();
-        }
+        if (on) g();
+        else k.x();
     }
 
-    protected void onActivityResult(int q, int r, Intent d) {
+    void g() {
+        Intent p = VpnService.prepare(this);
+        if (p != null) startActivityForResult(p, 0);
+        else startForegroundService(new Intent(this, b.class));
+    }
+
+    protected void onActivityResult(int c, int r, Intent d) {
         if (r == -1) startForegroundService(new Intent(this, b.class));
         else run();
     }

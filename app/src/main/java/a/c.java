@@ -34,7 +34,7 @@ class c extends Thread {
                 while (t < 65536 && (k = i.read(z, t, 65536 - t)) > 0) t += k;
                 i.close();
                 int a = 0, j = -1, p = 0;
-                for (k = 0; k <= t && b.v == s && s.d == null; k++) {
+                for (k = 0; k <= t && b.v == s && s.f == null; k++) {
                     int ch = k < t ? z[k] : 10;
                     if (ch == 58) {
                         j = k;
@@ -55,36 +55,36 @@ class c extends Thread {
                 }
             } catch (Throwable ignored) {}
             synchronized (s) {
-                if (--s.n == 0 && s.d == null && b.v == s) s.x();
+                if (--s.n == 0 && s.f == null && b.v == s) s.x();
             }
         } else if (m == 1) {
             boolean w = false;
             try {
-                if (s == null || s.d != null) return;
+                if (s == null || s.f != null) return;
                 URLConnection u = new URL("https://www.pornhub.com/")
                         .openConnection(new Proxy(Proxy.Type.HTTP, new InetSocketAddress((String) x, p)));
                 u.setConnectTimeout(5000);
                 u.setReadTimeout(5000);
                 u.getInputStream().close();
                 synchronized (s) {
-                    if (b.v == s && s.d == null) {
+                    if (b.v == s && s.f == null) {
                         s.h = (String) x;
                         s.p = p;
                         s.r = new ServerSocket(0);
-                        s.d = s.new Builder()
+                        s.f = s.new Builder()
                                 .addAddress("10.0.0.2", 32)
                                 .addRoute("0.0.0.0", 0)
                                 .addDisallowedApplication("com.autoproxy")
                                 .setHttpProxy(ProxyInfo.buildDirectProxy("127.0.0.1", s.r.getLocalPort()))
                                 .establish();
-                        if (s.d != null) w = true;
+                        if (s.f != null) w = true;
                         else s.r.close();
                     }
                 }
             } catch (Throwable ignored) {
             } finally {
                 if (s != null) synchronized (s) {
-                    if (--s.n == 0 && s.d == null && b.v == s) s.x();
+                    if (--s.n == 0 && s.f == null && b.v == s) s.x();
                 }
             }
             if (w) {

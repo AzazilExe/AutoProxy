@@ -11,11 +11,11 @@ import java.net.ServerSocket;
 public class b extends VpnService {
     static volatile b v;
     ServerSocket r;
-    volatile ParcelFileDescriptor d;
+    volatile ParcelFileDescriptor f;
     String h;
     int p, n;
 
-    public int onStartCommand(Intent i, int f, int id) {
+    public int onStartCommand(Intent i, int fl, int id) {
         if (v == null) {
             v = this;
             u();
@@ -41,9 +41,9 @@ public class b extends VpnService {
     synchronized void x() {
         v = null;
         try { r.close(); } catch (Throwable ignored) {}
-        try { d.close(); } catch (Throwable ignored) {}
+        try { f.close(); } catch (Throwable ignored) {}
         r = null;
-        d = null;
+        f = null;
         u();
         stopSelf();
     }
@@ -51,5 +51,7 @@ public class b extends VpnService {
     static void u() {
         a k = a.u;
         if (k != null) k.runOnUiThread(k);
+        d t = d.t;
+        if (t != null) t.s();
     }
 }
