@@ -2,52 +2,37 @@ package com.autoproxy;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.net.VpnService;
 import android.os.Bundle;
 import android.view.Gravity;
-import android.view.View;
-import android.widget.Button;
-import android.widget.LinearLayout;
+import android.widget.FrameLayout;
+import android.widget.Switch;
 
 public class MainActivity extends Activity {
     static final String EXTRA_AUTO = "a";
-    private Button btn;
-    private GradientDrawable bg;
+    private Switch sw;
+    private boolean lock;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        float d = getResources().getDisplayMetrics().density;
-        int pad = (int) (16 * d);
-
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setWeightSum(4f);
-        root.setPadding(pad, 0, pad, 0);
-
-        bg = new GradientDrawable();
-        bg.setCornerRadius(28 * d);
-
-        btn = new Button(this);
-        btn.setAllCaps(false);
-        btn.setGravity(Gravity.CENTER);
-        btn.setTextColor(Color.WHITE);
-        btn.setTypeface(Typeface.DEFAULT_BOLD);
-        btn.setTextSize(36f);
-        btn.setBackground(bg);
-        btn.setOnClickListener(v -> {
-            if (ProxyVpn.state == 0) startReq();
+        FrameLayout root = new FrameLayout(this);
+        sw = new Switch(this);
+        sw.setOnCheckedChangeListener((v, on) -> {
+            if (lock) return;
+            if (on) startReq();
             else ProxyVpn.cmd(this, false);
         });
-
-        root.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1f));
-        root.addView(btn, new LinearLayout.LayoutParams(-1, 0, 2f));
-        root.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1f));
+        root.addView(sw, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        root.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
+            int w = sw.getWidth(), h = sw.getHeight();
+            if (w > 0 && h > 0) {
+                float s = Math.min((r - l) * 0.5f / w, (bt - t) * 0.5f / h);
+                sw.setScaleX(s);
+                sw.setScaleY(s);
+            }
+        });
         setContentView(root);
-
         sync();
         checkAuto(getIntent());
     }
@@ -92,8 +77,8 @@ public class MainActivity extends Activity {
     }
 
     private void sync() {
-        int s = ProxyVpn.state;
-        bg.setColor(s == 2 ? 0xFF16A34A : s == 1 ? 0xFFD97706 : 0xFF27272A);
-        btn.setText(s == 2 ? "ON\n" + ProxyVpn.active : s == 1 ? "..." : "OFF");
+        lock = true;
+        sw.setChecked(ProxyVpn.state != 0);
+        lock = false;
     }
 }
