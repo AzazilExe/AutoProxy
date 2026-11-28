@@ -1,7 +1,2 @@
--optimizationpasses 7
--allowaccessmodification
 -repackageclasses ''
--mergeinterfacesaggressively
--dontusemixedcaseclassnames
--renamesourcefileattribute ""
--assumenosideeffects class android.util.Log { *; }
+-allowaccessmodification
