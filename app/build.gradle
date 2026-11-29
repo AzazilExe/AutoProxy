@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace 'com.autoproxy'
+    namespace 'a.a'
     compileSdk 34
 
     defaultConfig {
@@ -21,6 +21,9 @@ android {
             proguardFiles 'proguard-rules.pro'
             signingConfig signingConfigs.debug
         }
+        debug {
+            minifyEnabled false
+        }
     }
 
     compileOptions {
@@ -28,9 +31,18 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     packaging {
         resources {
-            excludes += ['META-INF/**', 'kotlin/**']
+            excludes += [
+                'META-INF/**',
+                'kotlin/**',
+                'DebugProbesKt.bin'
+            ]
         }
     }
 }

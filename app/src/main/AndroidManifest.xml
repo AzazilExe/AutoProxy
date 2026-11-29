@@ -2,11 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 
     <application
         android:allowBackup="false"
         android:label="AutoProxy"
-        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        android:theme="@android:style/Theme.Material.NoActionBar">
 
         <activity
             android:name=".A"
@@ -18,7 +19,7 @@
         </activity>
 
         <service
-            android:name=".V"
+            android:name=".S"
             android:exported="false"
             android:permission="android.permission.BIND_VPN_SERVICE">
             <intent-filter>
@@ -29,7 +30,7 @@
         <service
             android:name=".T"
             android:exported="true"
-            android:icon="@drawable/ic_tile"
+            android:icon="@android:drawable/ic_lock_lock"
             android:label="AutoProxy"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

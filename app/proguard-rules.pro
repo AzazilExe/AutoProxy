@@ -2,4 +2,5 @@
 -repackageclasses ''
 -allowaccessmodification
 -mergeinterfacesaggressively
+-overloadaggressively
 -dontwarn **
