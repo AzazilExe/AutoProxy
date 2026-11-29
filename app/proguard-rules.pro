@@ -1,6 +1,2 @@
--optimizationpasses 5
 -repackageclasses ''
 -allowaccessmodification
--mergeinterfacesaggressively
--overloadaggressively
--dontwarn **
