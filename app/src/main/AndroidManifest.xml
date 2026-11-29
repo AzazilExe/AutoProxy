@@ -5,7 +5,8 @@
 
     <application
         android:allowBackup="false"
-        android:label="AutoProxy">
+        android:label="AutoProxy"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <activity
             android:name=".A"
