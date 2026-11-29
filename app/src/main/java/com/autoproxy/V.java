@@ -27,14 +27,9 @@ public class V extends VpnService implements Runnable {
         return 2;
     }
 
-    private synchronized int step(int op, int my, HttpURLConnection c) {
+    private synchronized int step(int op, int my) {
         if (op == 0) return idx++;
         if (op == 1) {
-            if (my != g || cs == null) return 0;
-            cs[rem] = c;
-            return 1;
-        }
-        if (op == 2) {
             if (my != g) return 0;
             g++;
             return 1;
@@ -45,7 +40,7 @@ public class V extends VpnService implements Runnable {
 
     public void run() {
         int my = g;
-        int i = step(0, my, null);
+        int i = step(0, my);
         if (i < 0) {
             try {
                 InputStream in = new URL(
@@ -84,7 +79,7 @@ public class V extends VpnService implements Runnable {
             arr[i] = c;
             c.setConnectTimeout(4000);
             c.setReadTimeout(4000);
-            if (c.getResponseCode() > 0 && step(2, my, null) != 0) {
+            if (c.getResponseCode() > 0 && step(1, my) != 0) {
                 end(false);
                 tun = new Builder()
                         .addAddress("10.0.0.2", 32)
@@ -95,7 +90,7 @@ public class V extends VpnService implements Runnable {
         } catch (Throwable ignored) {
         } finally {
             if (c != null) c.disconnect();
-            step(3, my, null);
+            step(2, my);
         }
     }
 
