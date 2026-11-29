@@ -42,7 +42,7 @@ public class V extends VpnService implements Runnable {
                 int n, t = 0;
                 while (my == g && t < b.length && (n = in.read(b, t, b.length - t)) > 0) t += n;
                 in.close();
-                String[] a = new String(b, 0, t).trim().split("\n");
+                String[] a = new String(b, 0, t).split("\\s+");
                 int len;
                 synchronized (this) {
                     if (my != g || t == 0) {
@@ -68,7 +68,7 @@ public class V extends VpnService implements Runnable {
                 if (my != g || cs == null || i >= cs.length) return;
                 x = ps[i];
             }
-            String[] q = x.trim().split(":");
+            String[] q = x.split(":");
             if (q.length != 2) return;
             int p = Integer.parseInt(q[1]);
             c = (HttpURLConnection) new URL("https://www.pornhub.com/").openConnection(
@@ -77,7 +77,6 @@ public class V extends VpnService implements Runnable {
                 if (my != g || cs == null) return;
                 cs[i] = c;
             }
-            c.setRequestMethod("HEAD");
             c.setConnectTimeout(4000);
             c.setReadTimeout(4000);
             if (c.getResponseCode() > 0) {
