@@ -1,2 +1,4 @@
+-optimizationpasses 5
 -repackageclasses ''
 -allowaccessmodification
+-dontwarn **

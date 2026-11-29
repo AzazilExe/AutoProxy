@@ -3,40 +3,28 @@ plugins {
 }
 
 android {
-    namespace 'a'
-    compileSdk 35
+    namespace 'com.autoproxy'
+    compileSdk 34
 
     defaultConfig {
-        applicationId "com.autoproxy"
+        applicationId 'com.autoproxy'
         minSdk 29
-        targetSdk 35
+        targetSdk 34
         versionCode 1
-        versionName "1.3"
-    }
-
-    dependenciesInfo {
-        includeInApk = false
-        includeInBundle = false
-    }
-
-    buildFeatures {
-        buildConfig = false
-        resValues = false
+        versionName '1.0'
     }
 
     buildTypes {
         release {
             minifyEnabled true
             shrinkResources true
-            crunchPngs true
-            vcsInfo {
-                include = false
-            }
-            proguardFiles 'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig signingConfigs.debug
         }
         debug {
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 
@@ -47,14 +35,15 @@ android {
 
     packaging {
         resources {
-            excludes += ['META-INF/**', 'kotlin/**', 'DebugProbesKt.bin', '**.properties']
+            excludes += [
+                'META-INF/**',
+                'kotlin/**',
+                'DebugProbesKt.bin'
+            ]
         }
     }
 }
 
-tasks.withType(JavaCompile).configureEach {
-    options.compilerArgs += ['-g:none']
-}
-
 dependencies {
+    // Zero external dependencies to keep classes.dex as small as possible
 }
