@@ -67,7 +67,7 @@ public class a extends Activity implements CompoundButton.OnCheckedChangeListene
 
     public void onClick(View v) {
         PackageManager pm = getPackageManager();
-        String self = getPackageName(), sel = ":" + getSharedPreferences("p", 0).getString("a", "");
+        String self = getPackageName(), sel = ":" + getSharedPreferences("p", 0).getString("s", "");
         List<ApplicationInfo> all = pm.getInstalledApplications(0);
         int n = all.size(), c = 0;
         String[] pkgs = new String[n], names = new String[n];
@@ -79,7 +79,7 @@ public class a extends Activity implements CompoundButton.OnCheckedChangeListene
             boolean on = sel.contains(":" + pkg + ":");
             if (!on && (ai.flags & 1) != 0 && pm.getLaunchIntentForPackage(pkg) == null) continue;
             pkgs[c] = pkg;
-            names[c] = ai.loadLabel(pm).toString();
+            names[c] = String.valueOf(ai.loadLabel(pm));
             chk[c] = on;
             c++;
         }
@@ -113,17 +113,17 @@ public class a extends Activity implements CompoundButton.OnCheckedChangeListene
     }
 
     public void onClick(DialogInterface d, int w, boolean c) {
-        k[w] = c;
+        if (k != null) k[w] = c;
     }
 
     public void onClick(DialogInterface d, int w) {
         StringBuilder sb = new StringBuilder();
-        if (w == -1) {
+        if (w == -1 && p != null) {
             for (int i = 0; i < p.length; i++) {
                 if (k[i]) sb.append(p[i]).append(':');
             }
         }
-        getSharedPreferences("p", 0).edit().putString("a", sb.toString()).apply();
+        getSharedPreferences("p", 0).edit().putString("s", sb.toString()).apply();
         run();
         if (b.v != null) new c(4, null, null, 0);
     }
@@ -141,7 +141,7 @@ public class a extends Activity implements CompoundButton.OnCheckedChangeListene
 
     public void run() {
         s.setChecked(b.v != null);
-        String a = getSharedPreferences("p", 0).getString("a", "");
+        String a = getSharedPreferences("p", 0).getString("s", "");
         int n = 0;
         for (int i = 0; i < a.length(); i++) if (a.charAt(i) == ':') n++;
         t.setText(n == 0 ? "Apps: All" : "Apps: " + n);

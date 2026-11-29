@@ -45,7 +45,7 @@ public class b extends VpnService {
                 .addAddress("10.0.0.2", 32)
                 .addRoute("0.0.0.0", 0)
                 .setHttpProxy(ProxyInfo.buildDirectProxy("127.0.0.1", r.getLocalPort()));
-        String a = getSharedPreferences("p", 0).getString("a", "");
+        String a = getSharedPreferences("p", 0).getString("s", "");
         int i = 0, j, c = 0;
         while ((j = a.indexOf(':', i)) >= 0) {
             if (j > i) {
