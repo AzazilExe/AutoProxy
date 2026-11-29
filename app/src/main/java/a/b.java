@@ -3,15 +3,11 @@ package a;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
-import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.net.ProxyInfo;
 import android.net.VpnService;
 import android.os.ParcelFileDescriptor;
 import java.net.ServerSocket;
-import java.util.HashSet;
-import java.util.Set;
 
 public class b extends VpnService {
     static volatile b v;
@@ -44,41 +40,32 @@ public class b extends VpnService {
     }
 
     synchronized boolean e() {
-        if (v != this || r == null || r.isClosed()) return false;
-        Builder bd = new Builder()
+        if (v != this || r == null) return false;
+        Builder d = new Builder()
                 .addAddress("10.0.0.2", 32)
                 .addRoute("0.0.0.0", 0)
                 .setHttpProxy(ProxyInfo.buildDirectProxy("127.0.0.1", r.getLocalPort()));
-        Set<String> sel = p(this);
-        String self = getPackageName();
-        int added = 0;
-        for (String pkg : sel) {
-            if (pkg != null && !pkg.equals(self)) {
+        String a = getSharedPreferences("p", 0).getString("a", "");
+        int i = 0, j, c = 0;
+        while ((j = a.indexOf(':', i)) >= 0) {
+            if (j > i) {
                 try {
-                    bd.addAllowedApplication(pkg);
-                    added++;
-                } catch (PackageManager.NameNotFoundException ignored) {}
+                    d.addAllowedApplication(a.substring(i, j));
+                    c++;
+                } catch (Throwable ignored) {}
             }
+            i = j + 1;
         }
-        if (added == 0) {
+        if (c == 0) {
             try {
-                bd.addDisallowedApplication(self);
-            } catch (PackageManager.NameNotFoundException ignored) {}
+                d.addDisallowedApplication(getPackageName());
+            } catch (Throwable ignored) {}
         }
-        ParcelFileDescriptor old = f;
-        ParcelFileDescriptor nf = bd.establish();
-        if (nf == null) return false;
-        f = nf;
-        if (old != null) {
-            try { old.close(); } catch (Throwable ignored) {}
-        }
+        ParcelFileDescriptor o = f, t = d.establish();
+        if (t == null) return false;
+        f = t;
+        try { o.close(); } catch (Throwable ignored) {}
         return true;
-    }
-
-    void a() {
-        if (v == this && f != null) {
-            new Thread(() -> e()).start();
-        }
     }
 
     synchronized void x() {
@@ -89,15 +76,6 @@ public class b extends VpnService {
         f = null;
         u();
         stopSelf();
-    }
-
-    static Set<String> p(Context c) {
-        Set<String> s = c.getSharedPreferences("p", 0).getStringSet("a", null);
-        return s == null ? new HashSet<>() : new HashSet<>(s);
-    }
-
-    static void p(Context c, Set<String> s) {
-        c.getSharedPreferences("p", 0).edit().putStringSet("a", new HashSet<>(s)).apply();
     }
 
     static void u() {

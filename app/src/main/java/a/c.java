@@ -71,10 +71,7 @@ class c extends Thread {
                         s.p = p;
                         s.r = new ServerSocket(0);
                         if (s.e()) w = true;
-                        else {
-                            try { s.r.close(); } catch (Throwable ignored) {}
-                            s.r = null;
-                        }
+                        else s.r.close();
                     }
                 }
             } catch (Throwable ignored) {
@@ -103,6 +100,8 @@ class c extends Thread {
                 try { k.close(); } catch (Throwable ignored) {}
                 try { u.close(); } catch (Throwable ignored) {}
             }
+        } else if (m == 4) {
+            if (s != null && s.f != null) s.e();
         } else {
             q((Socket) x, (Socket) y);
         }
