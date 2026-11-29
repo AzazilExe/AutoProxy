@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.net.VpnService;
 import android.os.Bundle;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.Switch;
 
 public class A extends Activity implements View.OnClickListener {
@@ -13,7 +14,7 @@ public class A extends Activity implements View.OnClickListener {
         Switch b = new Switch(this);
         b.setChecked(V.s);
         b.setOnClickListener(this);
-        setContentView(b);
+        setContentView(b, new FrameLayout.LayoutParams(-2, -2, 17));
     }
 
     public void onClick(View v) {

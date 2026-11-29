@@ -27,12 +27,25 @@ public class V extends VpnService implements Runnable {
         return 2;
     }
 
-    public void run() {
-        int my, i;
-        synchronized (this) {
-            my = g;
-            i = idx++;
+    private synchronized int step(int op, int my, HttpURLConnection c) {
+        if (op == 0) return idx++;
+        if (op == 1) {
+            if (my != g || cs == null) return 0;
+            cs[rem] = c;
+            return 1;
         }
+        if (op == 2) {
+            if (my != g) return 0;
+            g++;
+            return 1;
+        }
+        if (--rem == 0 && my == g) stopSelf();
+        return 0;
+    }
+
+    public void run() {
+        int my = g;
+        int i = step(0, my, null);
         if (i < 0) {
             try {
                 InputStream in = new URL(
@@ -43,18 +56,15 @@ public class V extends VpnService implements Runnable {
                 while (my == g && t < b.length && (n = in.read(b, t, b.length - t)) > 0) t += n;
                 in.close();
                 String[] a = new String(b, 0, t).split("\\s+");
-                int len;
-                synchronized (this) {
-                    if (my != g || t == 0) {
-                        if (my == g) stopSelf();
-                        return;
-                    }
-                    len = a.length > 256 ? 256 : a.length;
-                    ps = a;
-                    cs = new HttpURLConnection[len];
-                    rem = len;
-                    idx = 0;
+                int len = a.length > 256 ? 256 : a.length;
+                if (my != g || t == 0 || len == 0) {
+                    if (my == g) stopSelf();
+                    return;
                 }
+                ps = a;
+                cs = new HttpURLConnection[len];
+                rem = len;
+                idx = 0;
                 for (int k = 0; k < len && my == g; k++) new Thread(this).start();
             } catch (Throwable e) {
                 if (my == g) stopSelf();
@@ -63,27 +73,18 @@ public class V extends VpnService implements Runnable {
         }
         HttpURLConnection c = null;
         try {
-            String x;
-            synchronized (this) {
-                if (my != g || cs == null || i >= cs.length) return;
-                x = ps[i];
-            }
-            String[] q = x.split(":");
+            HttpURLConnection[] arr = cs;
+            if (my != g || arr == null || i >= arr.length) return;
+            String[] q = ps[i].split(":");
             if (q.length != 2) return;
             int p = Integer.parseInt(q[1]);
             c = (HttpURLConnection) new URL("https://www.pornhub.com/").openConnection(
                     new Proxy(Proxy.Type.HTTP, new InetSocketAddress(q[0], p)));
-            synchronized (this) {
-                if (my != g || cs == null) return;
-                cs[i] = c;
-            }
+            if (my != g) return;
+            arr[i] = c;
             c.setConnectTimeout(4000);
             c.setReadTimeout(4000);
-            if (c.getResponseCode() > 0) {
-                synchronized (this) {
-                    if (my != g) return;
-                    g++;
-                }
+            if (c.getResponseCode() > 0 && step(2, my, null) != 0) {
                 end(false);
                 tun = new Builder()
                         .addAddress("10.0.0.2", 32)
@@ -94,19 +95,14 @@ public class V extends VpnService implements Runnable {
         } catch (Throwable ignored) {
         } finally {
             if (c != null) c.disconnect();
-            synchronized (this) {
-                if (--rem == 0 && my == g) stopSelf();
-            }
+            step(3, my, null);
         }
     }
 
     private void end(boolean closeTun) {
-        HttpURLConnection[] a;
-        synchronized (this) {
-            if (closeTun) g++;
-            a = cs;
-            cs = null;
-        }
+        if (closeTun) g++;
+        HttpURLConnection[] a = cs;
+        cs = null;
         if (a != null) {
             for (HttpURLConnection c : a) {
                 if (c != null) try { c.disconnect(); } catch (Throwable ignored) {}
