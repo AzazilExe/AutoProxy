@@ -1,4 +1,4 @@
-package com.autoproxy.app;
+package com.autoproxy;
 
 import android.app.PendingIntent;
 import android.content.Intent;
@@ -14,6 +14,7 @@ public class ProxyTileService extends TileService {
         updateTile();
     }
 
+    @SuppressWarnings("deprecation")
     @Override
     public void onClick() {
         if (ProxyVpnService.state != ProxyVpnService.STATE_OFF) {

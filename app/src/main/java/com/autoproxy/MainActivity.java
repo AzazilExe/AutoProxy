@@ -1,4 +1,4 @@
-package com.autoproxy.app;
+package com.autoproxy;
 
 import android.app.Activity;
 import android.content.Intent;

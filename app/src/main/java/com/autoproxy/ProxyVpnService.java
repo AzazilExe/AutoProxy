@@ -1,4 +1,4 @@
-package com.autoproxy.app;
+package com.autoproxy;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -42,8 +42,8 @@ import javax.net.ssl.SSLSocketFactory;
 
 public class ProxyVpnService extends VpnService {
 
-    static final String ACTION_START = "com.autoproxy.app.START";
-    static final String ACTION_STOP = "com.autoproxy.app.STOP";
+    static final String ACTION_START = "com.autoproxy.START";
+    static final String ACTION_STOP = "com.autoproxy.STOP";
 
     static final int STATE_OFF = 0;
     static final int STATE_CONNECTING = 1;
@@ -308,7 +308,7 @@ public class ProxyVpnService extends VpnService {
                     CHANNEL_ID, "AutoProxy", NotificationManager.IMPORTANCE_LOW));
         }
         Notification n = new Notification.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_tile)
+                .setSmallIcon(android.R.drawable.ic_lock_lock)
                 .setContentTitle("AutoProxy")
                 .setContentText(text)
                 .setOngoing(true)
