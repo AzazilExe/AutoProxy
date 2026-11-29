@@ -9,7 +9,7 @@ android {
     defaultConfig {
         applicationId 'com.autoproxy'
         minSdk 29
-        targetSdk 34
+        targetSdk 33
         versionCode 1
         versionName '1.0'
     }
@@ -18,11 +18,8 @@ android {
         release {
             minifyEnabled true
             shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            proguardFiles 'proguard-rules.pro'
             signingConfig signingConfigs.debug
-        }
-        debug {
-            minifyEnabled false
         }
     }
 
@@ -33,15 +30,10 @@ android {
 
     packaging {
         resources {
-            excludes += [
-                'META-INF/**',
-                'kotlin/**',
-                'DebugProbesKt.bin'
-            ]
+            excludes += ['META-INF/**', 'kotlin/**']
         }
     }
 }
 
 dependencies {
-    // Zero external dependencies to keep classes.dex as small as possible
 }
