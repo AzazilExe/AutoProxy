@@ -5,12 +5,12 @@ import android.content.Intent;
 import android.net.VpnService;
 import android.os.Bundle;
 import android.view.View;
-import android.widget.ToggleButton;
+import android.widget.Switch;
 
 public class A extends Activity implements View.OnClickListener {
     protected void onCreate(Bundle s) {
         super.onCreate(s);
-        ToggleButton b = new ToggleButton(this);
+        Switch b = new Switch(this);
         b.setChecked(V.s);
         b.setOnClickListener(this);
         setContentView(b);
