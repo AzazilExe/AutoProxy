@@ -19,7 +19,7 @@ public class p extends ContentProvider {
             BinderContainer k = e.getParcelable("moe.shizuku.privileged.api.intent.extra.BINDER");
             if (k != null && k.b != null) BinderContainer.bind(getContext(), k.b);
         }
-        return null;
+        return new Bundle();
     }
 
     public Cursor query(Uri u, String[] p, String s, String[] a, String o) { return null; }
