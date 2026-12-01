@@ -2,10 +2,9 @@ package a;
 
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
-import rikka.shizuku.BinderContainer;
 
 public class d extends TileService {
-    public static volatile d t;
+    static volatile d t;
 
     public void onStartListening() {
         t = this;
@@ -17,13 +16,13 @@ public class d extends TileService {
     }
 
     public void onClick() {
-        BinderContainer.go(this, !BinderContainer.isOn(this));
+        c.go(this, !c.isOn(this));
     }
 
-    public void s() {
+    void s() {
         try {
             Tile q = getQsTile();
-            q.setState(BinderContainer.isOn(this) ? 2 : 1);
+            q.setState(c.isOn(this) ? 2 : 1);
             q.updateTile();
         } catch (Throwable ignored) {}
     }

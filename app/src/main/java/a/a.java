@@ -5,10 +5,10 @@ import android.os.Bundle;
 import android.widget.CompoundButton;
 import android.widget.FrameLayout;
 import android.widget.Switch;
-import rikka.shizuku.BinderContainer;
+import rikka.shizuku.Shizuku;
 
-public class a extends Activity implements CompoundButton.OnCheckedChangeListener, Runnable {
-    public static volatile a u;
+public class a extends Activity implements CompoundButton.OnCheckedChangeListener, Runnable, Shizuku.OnRequestPermissionResultListener {
+    static volatile a u;
     Switch s;
 
     protected void onCreate(Bundle d) {
@@ -18,6 +18,12 @@ public class a extends Activity implements CompoundButton.OnCheckedChangeListene
         s.setScaleY(2f);
         s.setOnCheckedChangeListener(this);
         setContentView(s, new FrameLayout.LayoutParams(-2, -2, 17));
+        Shizuku.addRequestPermissionResultListener(this);
+    }
+
+    protected void onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(this);
+        super.onDestroy();
     }
 
     protected void onResume() {
@@ -32,10 +38,14 @@ public class a extends Activity implements CompoundButton.OnCheckedChangeListene
     }
 
     public void onCheckedChanged(CompoundButton w, boolean on) {
-        if (on != BinderContainer.isOn(this)) BinderContainer.go(this, on);
+        if (on != c.isOn(this)) c.go(this, on);
+    }
+
+    public void onRequestPermissionResult(int r, int g) {
+        if (g == 0) c.go(this, true);
     }
 
     public void run() {
-        s.setChecked(BinderContainer.isOn(this));
+        s.setChecked(c.isOn(this));
     }
 }

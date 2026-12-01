@@ -33,7 +33,7 @@
         </service>
 
         <provider
-            android:name=".p"
+            android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
             android:enabled="true"
             android:exported="true"
