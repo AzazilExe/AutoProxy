@@ -1,7 +1,9 @@
 -repackageclasses ''
 -allowaccessmodification
--optimizationpasses 5
+-overloadaggressively
 -mergeinterfacesaggressively
--dontusemixedcaseclassnames
--renamesourcefileattribute ''
--assumenosideeffects class android.util.Log { *; }
+-dontwarn **
+-dontnote **
+-keep class rikka.shizuku.BinderContainer {
+    public static final ** CREATOR;
+}

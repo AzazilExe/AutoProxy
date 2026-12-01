@@ -11,7 +11,7 @@ android {
         minSdk 29
         targetSdk 35
         versionCode 1
-        versionName "2.0"
+        versionName "1.8"
     }
 
     dependenciesInfo {
@@ -28,11 +28,10 @@ android {
         release {
             minifyEnabled true
             shrinkResources true
-            crunchPngs true
             vcsInfo {
                 include = false
             }
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            proguardFiles 'proguard-rules.pro'
             signingConfig signingConfigs.debug
         }
         debug {
