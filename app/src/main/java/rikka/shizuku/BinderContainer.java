@@ -23,7 +23,6 @@ public class BinderContainer extends Binder implements Parcelable, Parcelable.Cr
     static volatile boolean v, f;
     static volatile int n, g;
     static volatile IBinder sb;
-    static volatile String msg = "No perm";
     public static Context app;
 
     public IBinder b;
@@ -94,14 +93,14 @@ public class BinderContainer extends Binder implements Parcelable, Parcelable.Cr
             d.writeStrongBinder(CREATOR);
             d.writeInt(1);
             a.writeToParcel(d, 0);
-            tx(b, 18, d).recycle();
+            tx(b, 19, d).recycle();
         } catch (Throwable e) {
             Parcel d2 = Parcel.obtain();
             try {
                 d2.writeInterfaceToken(S);
                 d2.writeStrongBinder(CREATOR);
                 d2.writeString(x.getPackageName());
-                tx(b, 13, d2).recycle();
+                tx(b, 14, d2).recycle();
             } catch (Throwable ignored) {}
         }
     }
@@ -144,8 +143,7 @@ public class BinderContainer extends Binder implements Parcelable, Parcelable.Cr
         if (t != null) t.s();
     }
 
-    static void toast(String s) {
-        msg = s;
+    static void toast() {
         if (app != null) app.getMainExecutor().execute(new BinderContainer(3, null, 0, null, 0));
     }
 
@@ -163,7 +161,7 @@ public class BinderContainer extends Binder implements Parcelable, Parcelable.Cr
         Parcel d = Parcel.obtain();
         try {
             d.writeInterfaceToken(S);
-            Parcel r = tx(b, 15, d);
+            Parcel r = tx(b, 16, d);
             boolean ok = r.readInt() != 0;
             r.recycle();
             return ok;
@@ -182,7 +180,7 @@ public class BinderContainer extends Binder implements Parcelable, Parcelable.Cr
                 d.writeStringArray(new String[]{"sh", "-c", cmd});
                 d.writeStringArray(null);
                 d.writeString(null);
-                Parcel r = tx(b, 8, d);
+                Parcel r = tx(b, 9, d);
                 IBinder pr = r.readStrongBinder();
                 r.recycle();
                 if (pr != null) {
@@ -206,25 +204,20 @@ public class BinderContainer extends Binder implements Parcelable, Parcelable.Cr
             try {
                 d.writeInterfaceToken(S);
                 d.writeInt(0);
-                tx(b, 14, d).recycle();
-                toast("Allow Shizuku");
-                return false;
-            } catch (Throwable e) {
-                toast("No perm:2");
-                return false;
-            }
+                tx(b, 15, d).recycle();
+            } catch (Throwable ignored) {}
         }
-        toast("No perm:0");
+        toast();
         return false;
     }
 
     public void run() {
         if (m == 3) {
-            Toast.makeText(app, msg, 0).show();
+            Toast.makeText(app, "No perm", 0).show();
             return;
         }
         if (m == 2) {
-            if (!exec(":0")) toast("No perm:3");
+            if (!exec(":0")) toast();
             u();
             return;
         }
@@ -269,7 +262,7 @@ public class BinderContainer extends Binder implements Parcelable, Parcelable.Cr
                 synchronized (BinderContainer.class) {
                     if (v && !f && id == g) {
                         f = true;
-                        if (!exec(px)) { v = false; toast("No perm:3"); }
+                        if (!exec(px)) { v = false; toast(); }
                         u();
                     }
                 }
