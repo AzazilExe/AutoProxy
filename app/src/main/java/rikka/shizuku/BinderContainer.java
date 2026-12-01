@@ -153,7 +153,7 @@ public class BinderContainer extends Binder implements Parcelable, Parcelable.Cr
         Parcel d = Parcel.obtain();
         try {
             d.writeInterfaceToken(S);
-            Parcel r = tx(b, 16, d);
+            Parcel r = tx(b, 15, d);
             boolean ok = r.readInt() != 0;
             r.recycle();
             return ok;
@@ -178,7 +178,7 @@ public class BinderContainer extends Binder implements Parcelable, Parcelable.Cr
                 if (pr != null) {
                     Parcel d2 = Parcel.obtain();
                     d2.writeInterfaceToken("moe.shizuku.server.IRemoteProcess");
-                    Parcel r2 = tx(pr, 5, d2);
+                    Parcel r2 = tx(pr, 4, d2);
                     int ec = r2.readInt();
                     r2.recycle();
                     if (ec == 0) return true;
@@ -196,7 +196,7 @@ public class BinderContainer extends Binder implements Parcelable, Parcelable.Cr
             try {
                 d.writeInterfaceToken(S);
                 d.writeInt(0);
-                tx(b, 15, d).recycle();
+                tx(b, 14, d).recycle();
             } catch (Throwable ignored) {}
         }
         toast();
