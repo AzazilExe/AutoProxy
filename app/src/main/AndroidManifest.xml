@@ -6,7 +6,7 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@android:drawable/ic_lock_lock"
+        android:icon="@drawable/i"
         android:label="AutoProxy"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
         android:usesCleartextTraffic="true">
@@ -24,7 +24,7 @@
         <service
             android:name=".d"
             android:exported="true"
-            android:icon="@android:drawable/ic_lock_lock"
+            android:icon="@drawable/i"
             android:label="AutoProxy"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
